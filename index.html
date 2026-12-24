@@ -147,6 +147,10 @@ aside .caption {font-size:12px;margin-top:6px}
 .gains b {display:block;font:650 22px/1.5 var(--mono);color:var(--blue)}
 .gains span {font-size:12px;color:var(--muted);display:block}
 .gains strong {font-size:13px}
+.gains.single {grid-template-columns:1fr}
+.gains.single>div:first-child {display:grid;grid-template-columns:1fr auto;align-items:center}
+.gains.single b {grid-area:1/2/3/3;font-size:26px}
+.gains .slower b,.gains .slower span {color:var(--orange)}
 #observation {font-size:13px}
 summary {font-size:13px;color:var(--blue);font-weight:600;cursor:pointer}
 details {margin-top:14px}
@@ -360,7 +364,7 @@ footer {font-size:13px;flex-wrap:wrap;color:var(--muted);padding:24px 0 36px}
  </section>
  <aside aria-label="版本差异与性能对照">
   <div id="results">
-   <h2 id="results-title">完整搜索耗时</h2>
+   <h2 id="results-title">完整搜索 · 当前默认</h2>
    <div class="databases" role="group" aria-label="选择测试数据库" hidden>
     <button type="button" data-db="sprot" aria-pressed="true">Swiss-Prot</button>
     <button type="button" data-db="nr148" aria-pressed="false">nr.148</button>
@@ -383,17 +387,17 @@ footer {font-size:13px;flex-wrap:wrap;color:var(--muted);padding:24px 0 36px}
    </div>
    <div aria-live="polite" aria-atomic="true">
     <div class="gains" id="gains">
-     <div><strong>累计加速</strong><b id="total-ratio">1.565×</b><span id="total-save">省时 36.09%</span></div>
-     <div><strong>本次加速</strong><b id="step-ratio">1.037×</b><span id="step-save">省时 3.53%</span></div>
+     <div><strong>相对重编原版</strong><b id="total-ratio">1.565×</b><span id="total-save">省时 36.09%</span></div>
+     <div id="step-gain"><strong id="step-label">相对旧版 Hit</strong><b id="step-ratio">1.037×</b><span id="step-save">省时 3.53%</span></div>
     </div>
     <p id="observation">当前默认版五轮均快于旧版。累计加速以重编原版为基准，本次加速只切换同一程序的无间隙评分路径。</p>
    </div>
    <details id="runs" hidden>
     <summary>查看计算过程、五轮数据与八线程验证</summary>
-    <p class="caption">加速比 = 对照耗时 ÷ 新耗时<br>省时比例 = 1 − 新耗时 ÷ 对照耗时</p>
+    <p class="caption">加速比 = 对照耗时 ÷ 所选版本耗时<br>省时比例 = 1 − 所选版本耗时 ÷ 对照耗时</p>
     <p id="calculation"></p>
     <table aria-label="完整搜索逐轮耗时，单位为秒">
-     <thead><tr><th scope="col">秒</th><th scope="col" id="base-head">重编原版</th><th scope="col">Hit-Level</th><th scope="col" id="last-head">当前默认</th></tr></thead>
+     <thead><tr><th scope="col">秒</th><th scope="col">重编原版</th><th scope="col">Hit-Level</th><th scope="col" id="last-head">当前默认</th></tr></thead>
      <tbody id="samples"></tbody>
     </table>
     <p class="caption" id="method"></p>
@@ -510,18 +514,37 @@ footer {font-size:13px;flex-wrap:wrap;color:var(--muted);padding:24px 0 36px}
       auto: [527.07, 511.65, 524.79, 511.22, 525.11, 68.89],
     },
   };
-  // Separate nr.148 experiment. Only compare the two modes from its own build.
+  // Historical word-timings.tsv and nr-timings.tsv. Do not mix these controls
+  // with the later score-unroll measurements. nr.012 was measured just once.
   const historical = {
-    title: 'nr.148', alignments: 20621,
-    hit: [518.65, 517.48, 516.93, 517.84, 532.59, 83.84],
-    word: [522.28, 520.89, 519.67, 519.07, 518.68, 84.55]
+    sprot: {
+      base: [809.63, 809.06, 809.88, 809.06, 808.63, 111.55],
+      hit: [531.46, 535.43, 535.81, 535.77, 546.96, 74.78],
+      word: [536.68, 536.65, 538.57, 550.60, 536.88, 75.54]
+    },
+    nr148: {
+      base: [804.05, 803.83, 803.86, 804.72, 804.11, 127.44],
+      hit: [518.65, 517.48, 516.93, 517.84, 532.59, 83.84],
+      word: [522.28, 520.89, 519.67, 519.07, 518.68, 84.55]
+    },
+    nr012: {
+      base: [830.97],
+      hit: [534.09],
+      word: [542.78]
+    }
   };
   const dbButtons = [...document.querySelectorAll('button[data-db]')];
-  const median = values => values.slice(0, 5).sort((a, b) => a - b)[2];
+  function median(values) {
+    const singleThread = values.slice(0, 5).sort((a, b) => a - b);
+    return singleThread[Math.floor(singleThread.length / 2)];
+  }
   const speedup = (before, after) => (before / after).toFixed(3) + '×';
-  const saved = (before, after) => ((1 - after / before) * 100).toFixed(2) + '%';
+  function change(before, after) {
+    if (before === after) return '基准耗时';
+    return (after > before ? '多用 ' : '省时 ') + (Math.abs(1 - after / before) * 100).toFixed(2) + '%';
+  }
   const formula = (before, after) => before.toFixed(2) + ' ÷ ' + after.toFixed(2) + ' = ' + speedup(before, after);
-  let database = 'sprot';
+  let database = location.hash === '#word' ? 'nr148' : 'sprot';
   let mode = 'auto';
 
   function plot(id, current, label, time, max) {
@@ -534,42 +557,59 @@ footer {font-size:13px;flex-wrap:wrap;color:var(--muted);padding:24px 0 36px}
 
   function renderResults() {
     const word = mode === 'word';
-    const data = word ? historical : measurements[database];
+    const {title, alignments, vectorPct, savedPct} = measurements[database];
+    const data = word ? historical[database] : measurements[database];
     const last = word ? data.word : data.auto;
-    const before = median(data.hit);
-    const after = median(last);
-    const base = word ? 0 : median(data.base);
-    const max = Math.max(base, before, after);
-    const wins = last.slice(0, 5).filter((time, i) => time < data.hit[i]).length;
-    byId('results-title').textContent = word ? '历史实验 · 查表对照' : '完整搜索耗时';
-    document.querySelector('.databases').hidden = word;
+    const single = last.length === 1;
+    const base = median(data.base);
+    const hit = median(data.hit);
+    const finalTime = median(last);
+    const compareHit = word || mode === 'auto';
+    const selected = compareHit ? finalTime : mode === 'hit' ? hit : base;
+    const max = Math.max(base, hit, finalTime);
+    const label = document.querySelector('[data-mode="' + mode + '"]').textContent;
+    byId('results-title').textContent = (word ? '历史实测 · ' : '完整搜索 · ') + label;
+    document.querySelector('.databases').hidden = false;
     dbButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.db === database)));
-    byId('sample').textContent = data.title + ' · 500 条查询 · 单线程五轮中位数';
-    byId('base-time').hidden = word;
-    byId('gains').hidden = word;
-    plot('hit-time', mode === 'hit', word ? '同期 Hit-Level' : '旧版 Hit-Level', before, max);
-    plot('default-time', mode === 'auto' || word, word ? 'Word + Hit 实验版' : '当前默认 · score-unroll', after, max);
+    byId('sample').textContent = title + ' · 500 条查询 · ' + (single ? '单线程单次验证' : '单线程五轮中位数');
+    plot('base-time', mode === 'base', '同编译器重编原版', base, max);
+    plot('hit-time', mode === 'hit', word ? '同期 Hit-Level' : '旧版 Hit-Level', hit, max);
+    plot('default-time', compareHit, word ? 'Word + Hit 实验版' : '当前默认 · score-unroll', finalTime, max);
+
+    byId('total-ratio').textContent = speedup(base, selected);
+    byId('total-save').textContent = change(base, selected);
+    byId('gains').classList.toggle('single', !compareHit);
+    byId('step-gain').hidden = !compareHit;
+    byId('step-gain').classList.toggle('slower', selected > hit);
+    byId('step-label').textContent = word ? '相对同期 Hit' : '相对旧版 Hit';
+    byId('step-ratio').textContent = compareHit ? speedup(hit, selected) : '';
+    byId('step-save').textContent = compareHit ? change(hit, selected) : '';
+    byId('calculation').textContent = '原版  ' + formula(base, selected)
+      + (compareHit ? '\nHit   ' + formula(hit, selected) : '');
+    document.querySelector('.jump').textContent = title + ' · 相对重编原版 ' + speedup(base, selected) + ' ↓';
+
     if (word) {
-      const extra = ((after / before - 1) * 100).toFixed(2);
-      byId('observation').textContent = '组合版多用 ' + extra + '%，五轮中只赢了 ' + wins + ' 轮。此组测试早于 score-unroll，两种模式都用 Int32 标量延伸。';
-      byId('method').textContent = '两种查表模式来自同一次历史实验。单线程在 NUMA 0 测量，八线程在另一节点各验证一次。';
+      const wins = last.slice(0, 5).filter((t, i) => t < data.hit[i]).length;
+      const outcome = single ? '此卷仅测一次。' : '五轮中只赢了 ' + wins + ' 轮。';
+      byId('observation').textContent = '组合版比同期 Hit-Level ' + change(hit, selected) + '，'
+        + outcome + '两种模式均采用 Int32 标量延伸。';
+      byId('method').textContent = single
+        ? '此卷只有一组单线程实测，未进行八线程验证。结果仅供参考。'
+        : '重编原版在 NUMA 1 单独测量，累计加速仅供参考。同期 Hit-Level 和组合版在 NUMA 0 同组对照，八线程各验证一次。';
     } else {
-      plot('base-time', mode === 'base', '同编译器重编原版', base, max);
-      byId('total-ratio').textContent = speedup(base, after);
-      byId('total-save').textContent = '省时 ' + saved(base, after);
-      byId('step-ratio').textContent = speedup(before, after);
-      byId('step-save').textContent = '省时 ' + saved(before, after);
-      const outcome = wins === 5 ? '当前默认版五轮均快于旧版。' : '当前默认版在 5 轮中赢了 ' + wins + ' 轮。';
-      byId('observation').textContent = outcome + '累计加速以重编原版为基准，本次加速只切换同一程序的无间隙评分路径。';
+      const observations = {
+        base: '重编原版是累计加速比的基准，使用相同编译器构建的 NCBI BLAST+ 2.17.0 源码。',
+        hit: '旧版 Hit-Level 比重编原版节省 ' + (base - hit).toFixed(2) + ' 秒，包含命中筛选、缓存、有间隙评分和组成校正的收益。',
+        auto: '当前默认版五轮均快于旧版。累计加速以重编原版为基准，本次加速只切换同一程序的无间隙评分路径。'
+      };
+      byId('observation').textContent = observations[mode];
       byId('method').textContent = '重编原版来自独立测试组。旧版与当前默认版在同轮、同一 NUMA 节点对照。八线程每种模式各测一次，只用于验证。NR 两卷分别搜索，耗时仅代表该卷。';
     }
-    byId('accuracy').textContent = data.alignments.toLocaleString('zh-CN') + ' 行命中，输出与官方原版逐字节一致。';
+    byId('accuracy').textContent = alignments.toLocaleString('zh-CN') + ' 行命中，输出与官方原版逐字节一致。';
     byId('diagnostics').textContent = mode === 'auto'
-      ? data.title + ' 单线程诊断中，' + data.vectorPct + '% 的命中由向量扫描处理。复用种子省去的评分占左右延伸总步数的 ' + data.savedPct + '%。'
+      ? title + ' 单线程诊断中，' + vectorPct + '% 的命中由向量扫描处理。复用种子省去的评分占左右延伸总步数的 ' + savedPct + '%。'
       : '';
-    byId('calculation').textContent = word ? '实验加速比  ' + formula(before, after)
-      : '累计  ' + formula(base, after) + '\n本次  ' + formula(before, after);
-    byId('base-head').hidden = word;
+    document.querySelector('#runs summary').textContent = single ? '查看计算过程与单次耗时' : '查看计算过程、五轮数据与八线程验证';
     byId('last-head').textContent = word ? '组合版' : '当前默认';
     const body = byId('samples');
     body.replaceChildren();
@@ -579,7 +619,7 @@ footer {font-size:13px;flex-wrap:wrap;color:var(--muted);padding:24px 0 36px}
       th.scope = 'row';
       th.textContent = i === 5 ? '八线程' : '第 ' + (i + 1) + ' 轮';
       row.append(th);
-      if (!word) row.insertCell().textContent = data.base[i].toFixed(2);
+      row.insertCell().textContent = data.base[i].toFixed(2);
       row.insertCell().textContent = data.hit[i].toFixed(2);
       row.insertCell().textContent = last[i].toFixed(2);
     }
