@@ -1,4 +1,26 @@
-# BLASTP 搜索流程与 x86 优化
+# BLAST 搜索流程与 x86 优化
+
+在顶部选择任务、数据库和实现。流程图、计时条和加速比会随选择同步更新。展开计算方式可查看五轮秒数，每个任务另有八线程复核。
+
+## 核酸与翻译搜索
+
+每个任务使用 500 条查询。表中为单线程五轮完整搜索的中位耗时比，范围取不同库的最小和最大加速比。相同线程数下，所有优化版报告与官方版逐字节一致。
+
+| 任务 | 目标库 | 相对官方 | 相对重编 | x86 默认 |
+| --- | --- | ---: | ---: | --- |
+| [BLASTN](https://hangbozhu.github.io/blast-search/#blastn) | RefSeq Select RNA、mito | 1.099×–1.199× | 1.136×–1.218× | 按查找步长选扫描，复用评分缓存和动态规划 |
+| [MegaBLAST](https://hangbozhu.github.io/blast-search/#megablast) | RefSeq Select RNA、mito | 0.988×–0.992× | 1.000×–1.002× | 保留原路径 |
+| [BLASTX](https://hangbozhu.github.io/blast-search/#blastx) | Swiss-Prot、nr.148、nr.012 | 1.661×–1.750× | 1.669×–1.750× | 宽坐标命中、即时评分和有间隙优化 |
+| [TBLASTN](https://hangbozhu.github.io/blast-search/#tblastn) | RefSeq Select RNA、mito | 1.533×–1.601× | 1.539×–1.585× | 目标端六框 SIMD 翻译和有间隙优化 |
+| [TBLASTX](https://hangbozhu.github.io/blast-search/#tblastx) | RefSeq Select RNA、mito | 1.687×–1.788× | 1.690×–1.788× | 目标端六框 SIMD 翻译和无间隙延伸 |
+
+只有在每个库都比官方版和重编版至少省时 5%、至少 4/5 轮同时快于两版、优于旧 main 并通过八线程验证的任务才切换。MegaBLAST 未达到跨库门槛。TBLASTN 在 RefSeq Select RNA 上使用官方默认分线程策略时，八线程比单线程多写了 13 条分批注释。原始文件始终与同一配置下的官方版直接比较。
+
+[完整实验报告与计时数据](https://github.com/HangboZhu/BLAST-SIMD/tree/main/docs/x86-multisearch) · [BLASTN 扫描对照](https://hangbozhu.github.io/blast-search/#blastn/mito/scalar-dp) · [TBLASTX Hit-Level](https://hangbozhu.github.io/blast-search/#tblastx/mito/avx512-hit)
+
+网页离线可用。维护者可用 `python3 refresh.py /path/to/BLAST-SIMD/docs/x86-multisearch` 更新内嵌数据，保留 BLASTP 历史实验。
+
+## BLASTP
 
 [打开交互流程图](https://hangbozhu.github.io/blast-search/) · [查看无间隙延伸](https://hangbozhu.github.io/blast-search/#extension) · [查看实测数据](https://hangbozhu.github.io/blast-search/#results)
 
@@ -16,6 +38,8 @@
 ## 完整 BLASTP 搜索实测
 
 双路 Xeon Gold 6330，GCC 11.5，BLAST+ 2.17.0+，500 条查询。表中时间为单线程五轮墙钟时间中位数，包含有间隙延伸和组成校正。
+
+下表沿用 BLASTP 切换到 `score-unroll` 时的五轮数据。本次为翻译搜索扩展坐标范围，将共享评分编码的倍率从 32768 调整到 65536。BLASTP 在三个蛋白库的完整输出已重新核对，本轮没有重测其五轮性能。
 
 | 数据库 | 重编原版 | 旧版 Hit-Level | 当前默认 | 累计加速 | 累计省时 | 本次省时 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
