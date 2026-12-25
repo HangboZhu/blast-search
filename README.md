@@ -1,4 +1,4 @@
-# BLAST 搜索流程与 SIMD 实验看板
+# BLAST 搜索流程与 SIMD / GPU 实验看板
 
 [打开看板](https://hangbozhu.github.io/blast-search/) · [六项默认路径](https://hangbozhu.github.io/blast-search/#defaults) · [全部实验](https://hangbozhu.github.io/blast-search/#bench) · [BLAST-SIMD 源码与报告](https://github.com/HangboZhu/BLAST-SIMD)
 
@@ -6,6 +6,7 @@
 
 | 实验入口 | 主要对比 |
 | --- | --- |
+| [BLASTP · GPU 版](https://hangbozhu.github.io/blast-search/#gpu) · [七组实测](https://hangbozhu.github.io/blast-search/#bench/gpu/sprot) | 单卡 A100 的扫描、候选补位、对角线处理、有间隙评分，以及 CPU 回溯、组成校正和编译优化 |
 | [BLASTP · Xeon](https://hangbozhu.github.io/blast-search/#bench/blastp/sprot) | AVX2、AVX-512、Word + Hit、多候选延伸、Int16 / Int32、混合调度、预延伸、预测、跨序列和评分优化 |
 | [BLASTP · 鲲鹏](https://hangbozhu.github.io/blast-search/#bench/arm/sprot) | NEON 固定批次、补位、评分表、Int8 / Int16、有间隙延伸和四路命中扫描 |
 | [BLASTP · 小样本调参](https://hangbozhu.github.io/blast-search/#bench/sample/sprot) | 80 条查询与 57,462 条目标序列，比较队列阈值、预测门槛、排序和评分方式 |
@@ -13,6 +14,22 @@
 | [BLASTX](https://hangbozhu.github.io/blast-search/#bench/blastx/sprot) · [TBLASTN](https://hangbozhu.github.io/blast-search/#bench/tblastn/rna) · [TBLASTX](https://hangbozhu.github.io/blast-search/#bench/tblastx/mito) | 初筛、默认复核、四种分块扫描和四种多候选延伸 |
 
 **加速比 = 对照中位耗时 ÷ 方案中位耗时**。蓝色表示更快，橙色表示更慢。相对重编原版衡量累计收益，组内对照衡量当前实验的增量。不同实验分别使用各自的原始计时。历史单次复核、三轮调参和五轮测试分开标注，无同期对照的单元格显示为「—」。八线程记录单独展示。ARM 的原版列使用鲲鹏本机原版，不能跨平台直接比较。
+
+## BLASTP 的 GPU 版
+
+在 BLASTP 流程图右上角选择 [GPU 版](https://hangbozhu.github.io/blast-search/#gpu)。绿色标出 Triton 执行的第 03–06 步，蓝色标出 CPU 工作。默认仍显示 CPU 版。GPU 目前只有 Swiss-Prot 的八线程测试，切回 CPU 会恢复之前选中的数据库。
+
+| 步骤 | 设备 | 优化内容 |
+| --- | --- | --- |
+| 01–02 预处理与传输 | CPU | 沿用原版建表，共享查询数据，用双缓冲和异步传输重叠相邻批次的工作 |
+| 03–04 扫描和[双命中](https://hangbozhu.github.io/blast-search/#gpu/context) | GPU | 线程束动态领取目标序列，并行筛选独立命中，延后处理同一对角线上的重叠命中 |
+| 05 [无间隙延伸](https://hangbozhu.github.io/blast-search/#gpu/extension) | GPU | 每条目标序列最多排队 64 个候选，32 个线程逐步检查 X-drop，每 8 步给空闲线程补位 |
+| 06 初步有间隙评分 | GPU + CPU 回退 | 用 128 列窗口计算得分与终点，超出窗口的方向由 CPU 重算 |
+| 07–09 组成校正、回溯与输出 | CPU | 用 `-O3` 编译目标频率求解器，动态领取回溯任务，按原顺序提交结果 |
+
+同一台 Xeon Silver 4310 上使用 8 个 CPU 线程和一张 A100 80 GB，500 条查询搜索 Swiss-Prot。五轮端到端耗时中位数从重编原版的 102.64 秒降至 **22.17 秒（4.63×）**，四组共 20 份输出逐字节一致。各项优化分别使用同组对照。点击步骤可查看逐轮数据、计算式并更换对照。
+
+[编译和启用 GPU](https://github.com/HangboZhu/BLAST-SIMD/blob/main/README.md#blastp) · [完整搜索五轮数据](https://hangbozhu.github.io/blast-search/#bench/gpu/sprot/build/8) · [逐轮原始数据](https://github.com/HangboZhu/BLAST-SIMD/blob/main/docs/gpu-blastp/traceback/compiler-timings.tsv)
 
 ## 延伸前如何查找 Context
 
@@ -77,7 +94,7 @@
 
 [完整实验报告与计时数据](https://github.com/HangboZhu/BLAST-SIMD/tree/main/docs/x86-multisearch) · [BLASTN 扫描对照](https://hangbozhu.github.io/blast-search/#blastn/mito/scalar-dp) · [TBLASTX Hit-Level](https://hangbozhu.github.io/blast-search/#tblastx/mito/avx512-hit)
 
-网页离线可用。更新数据时使用含历史实验分支的完整 BLAST-SIMD 仓库，检出最新 main 后运行以下命令。刷新脚本核对核酸与翻译搜索的逐轮记录、结果哈希和中位数，并用 Git 读取固定提交中的 BLASTP 历史计时。
+网页离线可用。更新数据时使用含历史实验分支的完整 BLAST-SIMD 仓库，检出最新 main 后运行以下命令。刷新脚本核对核酸与翻译搜索的逐轮记录、结果哈希和中位数，校验 `docs/gpu-blastp` 的五轮数据和输出哈希，并用 Git 读取固定提交中的 BLASTP 历史计时。
 
 ```bash
 python3 -B refresh.py ../BLAST-SIMD/docs/x86-multisearch

@@ -91,6 +91,52 @@ def translated(folder, group, verify, selection):
     return result
 
 
+def gpu_groups(root):
+    """Keep A100 comparisons within the same eight-thread, five-round study."""
+    groups = {}
+    digest = None
+
+    def add(key, title, path, ref, target, note):
+        nonlocal digest
+        samples = {}
+        with (root / path).open() as stream:
+            for row in csv.DictReader(stream, delimiter='\t'):
+                mode = row['mode']
+                index = int(row.get('iteration') or row['round']) - 1
+                seconds = float(row.get('elapsed_s') or row['wall_s'])
+                trials = samples.setdefault(mode, [None] * 5)
+                if (index not in range(5) or trials[index] is not None
+                        or not isfinite(seconds) or seconds <= 0):
+                    raise ValueError(f'invalid timing in {path}: {mode} round {index + 1}')
+                digest = digest or row['sha256']
+                if (not re.fullmatch('[0-9a-f]{64}', digest) or row['sha256'] != digest
+                        or row.get('queries', '500') != '500'):
+                    raise ValueError(f'inconsistent BLASTP output in {path}')
+                trials[index] = seconds
+        if ref not in samples or target not in samples or any(None in v for v in samples.values()):
+            raise ValueError(f'incomplete GPU comparison in {path}')
+        groups[key] = dict(title=title, samples=samples, threads=8, ref=ref, target=target,
+                           note=note, source='https://github.com/HangboZhu/BLAST-SIMD/blob/main/docs/gpu-blastp/' + path)
+
+    add('build', '完整搜索 · 正式构建', 'traceback/compiler-timings.tsv', 'upstream', 'main-O3',
+        '三组 GPU 运行都用动态回溯和原求解器。选 GPU 求解器 -O2 作对照可查看单文件编译优化的收益。')
+    if set(groups['build']['samples']) != {'upstream', 'main-O2', 'feature', 'main-O3'}:
+        raise ValueError('missing or unexpected GPU build')
+    add('scan', 'GPU 扫描与目标补位', 'timings.tsv', 'previous-x86', 'gpu-refill',
+        '将查词、双命中筛选和无间隙延伸移到 GPU，初步有间隙评分仍由 CPU 完成。')
+    add('gap', 'GPU 有间隙评分', 'gapped-timings.tsv', 'gpu-refill', 'gpu-gap128',
+        '在 GPU 扫描基础上比较 CPU 评分和两种 GPU 窗口宽度。')
+    add('candidate', '候选补位', 'candidates/timings.tsv', 'gpu-gap128', 'gpu-gap128-refill',
+        '先固定有间隙评分的设备，再比较即时延伸、固定组批与动态补位。')
+    add('diagonal', '对角线依赖', 'diagonal/timings.tsv', 'gpu-gap128-refill', 'gpu-gap128-overlap',
+        '在候选补位基础上延后处理重叠命中，对必须提前计算的候选最多预读四步。')
+    add('trace', 'CPU 动态回溯', 'traceback/timings.tsv', 'static', 'dynamic',
+        '初筛在 GPU，最终比对在 CPU。动态调度后仍按原顺序提交结果。')
+    add('composition', 'CPU 组成校正', 'traceback/paired.tsv', 'dynamic', 'both',
+        '同样启用动态回溯，单独比较组成校正开关。正式构建的 4.63× 使用原求解器。')
+    return groups
+
+
 def load(folder):
     trial = audited(folder, 'selection.json', 'selection.tsv')
     verify = audited(folder, 'verification.json', 'verification.tsv')
@@ -133,7 +179,8 @@ def load(folder):
                 rows[key]['ablation']['paired-full'] = rows[key]['ablation'].pop('full')
                 for old, new in (('full','paired-full'), ('scalar-dp','scalar-dp')):
                     profiles[new] = {k:v for k,v in c['profiles'][old].items() if k in counters}
-    return dict(defaults=verify['defaults'], cases=rows, history=archive(folder.resolve().parents[1]))
+    return dict(defaults=verify['defaults'], cases=rows, history=archive(folder.resolve().parents[1]),
+                gpu=gpu_groups(folder.parent / 'gpu-blastp'))
 
 
 def embed(page, data):
