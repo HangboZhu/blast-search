@@ -99,14 +99,19 @@ h2 {font-size:18px;line-height:1.45;letter-spacing:-.02em}
 .expanded:not(:first-child):after {top:13px}
 .expanded:not(:last-child) .bp-fig:after {height:calc(100% - 67px)}
 .context {grid-column:2 / -1;margin:0 0 16px;padding:14px;border-radius:10px;background:var(--paper);scroll-margin-top:100px}
-.context h3 {font-size:14px}
+.context h3 {font-size:14px;text-wrap:balance}
 .context p {margin:5px 0 10px;color:var(--muted);font-size:13px}
 .context-method {display:grid;grid-template-columns:7.5em 1fr auto;align-items:center;gap:6px;padding:7px 9px;color:var(--muted);font-size:13px}
 .context-method[aria-current=true] {color:var(--blue);background:var(--blue-fill);border-radius:6px;font-weight:600}
+.context-method[aria-current=true] span:before {content:"✓ ";font-weight:700}
 .context-method code,.context-method b {font:500 12px/1.5 var(--mono);overflow-wrap:anywhere}
 .context .notation {font-size:12px;margin:8px 0 0}
+.context .notation a,.context h3 span {white-space:nowrap}
+.flow-links {display:flex;flex-wrap:wrap;gap:2px 18px;margin-top:4px}
 .context-result {font-variant-numeric:tabular-nums}
 .context-result strong {color:var(--blue);white-space:nowrap}
+.context-result h3 {font-size:14px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.context-result h3+p {margin-top:5px}
 .extension {border-left:3px solid var(--blue);background:var(--blue-fill)}
 .extension h3,.extension strong {color:var(--blue)}
 .extension code {font:500 12px var(--mono)}
@@ -355,7 +360,10 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   <div>
    <h1>BLASTP 的搜索流程</h1>
    <p class="eyebrow">BLAST+ 2.17.0 · Xeon Gold 6330 · 三残基词 · 双命中 <a class="jump" href="#results">查看耗时与加速比 ↓</a></p>
-   <a class="all-link" id="protein-all" href="#bench/blastp/sprot">对比全部 BLASTP 实验与 ARM 实测 →</a>
+   <div class="flow-links">
+    <a class="all-link" id="protein-all" href="#bench/blastp/sprot">对比全部 BLASTP 实验与 ARM 实测 →</a>
+    <a class="all-link" id="protein-lookup" href="#context">Context · 32 位查表 ↓</a>
+   </div>
   </div>
   <div class="switch" role="group" aria-label="选择 BLASTP 实现" hidden>
    <button type="button" data-mode="base" aria-pressed="false">原版</button>
@@ -407,7 +415,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   <div class="bp-title">双命中筛选<span class="bp-note">Two-hit / Hit-Level</span></div>
   <div class="bp-how"><span class="bp-tag">AVX-512 · 最多 16 个命中</span><span class="bp-summary">并行检查对角线、间距与重叠，再按序查 Context 数组</span></div>
   <div class="context" id="context" role="group" aria-labelledby="context-title">
-   <h3 id="context-title">延伸前，如何确定命中属于哪条查询？</h3>
+   <h3 id="context-title">Context 查找 · 命中属于哪条查询？</h3>
    <p>多条查询拼接成一批后，BLASTP 先用位置 q 找到所属的查询上下文（Context），再确认两个命中属于同一条查询，读取对应的 X-drop 和得分阈值。</p>
    <div class="context-method" id="binary-search">
     <span>原版二分查找</span><code>BSearchContextInfo(q, query_info)</code><b>O(log N)</b>
@@ -415,7 +423,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
    <div class="context-method" id="cached-lookup">
     <span>优化版查数组</span><code id="lookup-code">work-&gt;fast-&gt;context[q]</code><b>O(1)</b>
    </div>
-   <p class="notation">N 是本批查询的上下文数。优化版在第 02 步建表，当前默认版用一个 32 位整数保存上下文编号与查询起点。</p>
+   <p class="notation">N 是本批的上下文数。缓存版为每个查询位置做一次二分查找并保存结果，延伸前直接查数组。当前默认版用一个 32 位整数保存上下文编号和起点。</p>
   </div>
  </li>
  <li class="bp-step expanded" id="extension" data-kind="cpu">
@@ -533,10 +541,13 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
    <p id="diagnostics" class="caption"></p>
   </div>
   <div class="context-result">
-   <h2>单独测量 Context 缓存</h2>
+   <h2>BLASTP 单独测量 Context 缓存</h2>
    <p class="caption">Swiss-Prot 子集 · 80 条查询 · 57,462 条库序列</p>
-   <p>在标量版本中仅启用查询上下文缓存，完整搜索从 22.16 秒降至 20.56 秒，<strong>省时约 7.2%</strong>。两份输出逐字节一致。</p>
-   <p class="caption">x86 单线程各测一次。另一次原版采样中，二分查找函数占用户态 CPU 周期样本的 7.76%。</p>
+   <p>标量版仅启用查询上下文缓存，完整搜索从 22.16 秒降至 20.56 秒，<strong>加速 1.078×</strong>，省时 7.22%。两份输出逐字节一致。</p>
+   <p class="caption">x86 单线程各测一次。另一次原版采样中，二分查找函数占用户态 CPU 周期样本的 7.76%。<a href="https://github.com/HangboZhu/BLAST-SIMD/blob/feat/x86-simd/docs/x86.md#L52-L61">查看记录</a></p>
+   <h3>其他任务的默认查找方式</h3>
+   <p><a href="#blastx/sprot/auto/context">BLASTX</a>、<a href="#tblastn/rna/auto/context">TBLASTN</a>、<a href="#tblastx/rna/auto/context">TBLASTX</a> 同样用 32 位查表。<a href="#blastn/rna/auto/context">BLASTN</a> 在部分路径缓存编号，<a href="#megablast/rna/auto/context">MegaBLAST</a> 保留二分查找。</p>
+   <p class="caption">这五项只测了整套方案，未单独测量 Context 缓存的收益。</p>
   </div>
  </aside>
  </div>
@@ -555,7 +566,13 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
 </main>
 <main class="wrap" id="multi" hidden>
  <div class="heading">
-  <div><h1 id="task-title"></h1><p class="eyebrow" id="task-scope"></p><a class="all-link" id="task-all">对比这个库上的全部方案 →</a></div>
+  <div>
+   <h1 id="task-title"></h1><p class="eyebrow" id="task-scope"></p>
+   <div class="flow-links">
+    <a class="all-link" id="task-all">对比这个库上的全部方案 →</a>
+    <a class="all-link" id="task-lookup"></a>
+   </div>
+  </div>
   <div class="databases" id="task-dbs" role="group" aria-label="选择目标数据库"></div>
  </div>
  <div id="task-modes" class="switch" role="group" aria-label="选择搜索实现"></div>
@@ -830,6 +847,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     byId('binary-search').setAttribute('aria-current', String(mode === 'base'));
     byId('cached-lookup').setAttribute('aria-current', String(mode !== 'base'));
     byId('lookup-code').textContent = mode === 'auto' ? 'work->fast->context[q]' : 'work->context[q]';
+    byId('protein-lookup').textContent = 'Context · '+(mode === 'base' ? '二分查找' : mode === 'auto' ? '32 位查表' : '数组查表')+' ↓';
     byId('extension').classList.toggle('expanded', mode === 'auto');
     byId('score-detail').hidden = mode !== 'auto';
     steps.forEach((step, i) => {
@@ -899,14 +917,47 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
       before:median(data.current || data.previous), ref:median(data.rebuilt), old:median(data.old)};
   };
   const steps = [...document.querySelectorAll('#protein .bp-fig')];
-  function flow(task, backend, profile, trial) {
+  function contextLookup(row, task, group, cached, packed) {
+    const mega = task === 'megablast', dna = mega || task === 'blastn';
+    const method = !cached ? '二分查找' : dna ? '16 位查表' : packed ? '32 位查表' : '数组查表';
+    el('task-lookup').textContent = 'Context · '+method+' ↓';
+    const purpose = dna ? '命中检查通过后，用查询位置 q_off 确定所属查询和链方向，读取无间隙延伸阈值。' :
+      task === 'tblastn' ? '用位置 q 确认两个命中属于同一条蛋白查询，再读取延伸阈值。六框翻译发生在目标端。' :
+      '用位置 q 确认两个命中属于同一条查询的同一读框，再读取对应的 X-drop 和得分阈值。';
+    const detail = mega ? '默认的 28 nt 路径保留二分查找，只有部分实验缓存 16 位编号。' :
+      dna ? '默认的 11 nt 路径在读取延伸阈值时查 16 位编号表。部分边界检查仍用二分查找。' :
+      packed ? '每个 32 位表项同时保存上下文编号和起点，各占 16 位。' :
+      cached ? '先按位置查上下文编号，再按编号读取起点。' : '当前版本在延伸前逐候选二分查找。';
+    const lookup = dna ? 'BlastNaActive->context[q_off]' : packed ? 'work->fast->context[q]' : 'work->context[q]';
+    const revision = !cached ? 'blast-2.17.0-base' : group==='verify' ? 'main' :
+      Object.hasOwn(trials,group) ? 'feat/x86-translated-'+group : 'feat/x86-multisearch';
+    const source = !cached ? 'blast_query_info.c#L219-L243' : dna ? 'na_ungapped.c#L758-L765' :
+      group==='extension' ? 'aa_trans_lanes.h#L243-L251' : packed ? 'aa_ungapped_score.h#L151-L159' : 'aa_ungapped_scan.h#L49-L52';
+    const box = document.createElement('div');
+    box.id = 'task-context';
+    box.className = 'context';
+    box.tabIndex = -1;
+    box.setAttribute('role','group');
+    box.setAttribute('aria-labelledby','task-context-title');
+    box.innerHTML = '<h3 id="task-context-title">'+programs[task]+' 的 Context 查找 · <span>'+method+'</span></h3>'+
+      '<p>'+purpose+'</p>'+
+      '<div class="context-method" aria-current="'+!cached+'"><span>原版二分查找</span><code>BSearchContextInfo('+(dna?'q_off':'q')+', query_info)</code><b>O(log N)</b></div>'+
+      '<div class="context-method" aria-current="'+cached+'"><span>'+(mega?'实验版':'优化版')+'查数组</span><code>'+lookup+'</code><b>O(1)</b></div>'+
+      '<p class="notation">N 是本批的上下文数。缓存版为每个查询位置做一次二分查找并保存结果。'+detail+'</p>'+
+      '<p class="notation">加速比来自完整搜索，未单独测量 Context 缓存。 <a href="'+codeRepo+'blob/'+revision+'/c%2B%2B/src/algo/blast/core/'+source+'">查看源码 ↗</a></p>';
+    row.classList.add('expanded');
+    row.append(box);
+  }
+  function flow(task, backend, profile, group) {
     const list = el('task-steps');
     list.replaceChildren();
+    const trial = Object.hasOwn(trials,group) && group;
     const dna = task === 'blastn' || task === 'megablast', mega = task === 'megablast';
     const active = !['old','rebuilt','previous','original'].includes(backend);
     const simd = active && !['scalar-opt','scalar-dp'].includes(backend);
     const hit = simd && !['word','scalar'].includes(backend);
-    const score = trial || ['scalar-dp','score-unroll','full','translate'].includes(backend);
+    const score = !!trial || ['scalar-dp','score-unroll','full','translate'].includes(backend);
+    const cached = active && (!dna || score || backend==='scalar-opt');
     const gap = (trial || ['scalar-dp','full','translate'].includes(backend)) && task !== 'tblastx' && !mega;
     function step(icon, title, note, text, kind='', tag='沿用原版') {
       const row = document.createElement('li');
@@ -931,7 +982,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     step(0,'查询过滤与建表','Lookup table',dna ? (mega?'使用 28 nt 连续词，按默认步长扫描。':'使用 11 nt 连续词，保留低复杂度过滤。') :
       '按三个氨基酸组成的词建立邻近词表，保留原有阈值。');
     if (active && !dna) step(1,'准备扫描数据','每批查询一次','连续存放查询位置。大批次使用完整 16 位位置，种子偏移另存。','cpu','Context 缓存');
-    if (active && dna && (score || !simd)) step(1,'准备评分数据','每批查询一次','缓存查询归属，预先打包不同起点的四碱基评分输入。','cpu','Context 缓存');
+    if (dna && cached) step(1,'准备评分数据','每批查询一次','缓存查询归属，预先打包不同起点的四碱基评分输入。','cpu','Context 缓存');
     if (task === 'tblastn' || task === 'tblastx') frames('目标');
     if (dna) {
       if (simd) step(2,'扫描压缩核酸','Word scan','并行提取索引和查询存在位图，按位置展开命中，尾部交给原扫描器。','simd','AVX-512 · 16 个词');
@@ -947,8 +998,9 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
       if (hit) step(3,'双命中筛选','Hit-Level','并行检查窗口，遇到重复槽位或短列表时按序处理。','simd','AVX-512 · 最多 16 个命中');
       else step(3,'双命中筛选','Hit-Level','逐个检查同一对角线上的两个命中，保留窗口限制。',active?'cpu':'',active?'标量检查':'沿用原版');
     }
+    contextLookup(list.lastElementChild,task,group,cached,!dna && score);
     if (trial==='extension') step(4,'无间隙延伸','Ungapped extension',schedulers[backend],'simd','AVX-512 · '+modes[backend]);
-    else if (dna && (score || backend==='scalar-opt')) step(4,'无间隙延伸','Ungapped extension','复用打包查询字节，按原有条件进行精确复核。','cpu','四碱基查表');
+    else if (dna && cached) step(4,'无间隙延伸','Ungapped extension','复用打包查询字节，按原有条件进行精确复核。','cpu','四碱基查表');
     else if (score) step(4,'无间隙延伸','Ungapped extension','复用安全的种子评分，左延伸展开四次，每步检查 X-drop。','cpu','score-unroll');
     else step(4,'无间隙延伸','Ungapped extension','逐个候选执行左右延伸，保持原有停止条件。',active&&!dna?'cpu':'',active&&!dna?'即时标量延伸':'沿用原版');
     if (task !== 'tblastx') {
@@ -1196,7 +1248,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   }
 
   function renderTask() {
-    const [task,dbKey,modeKey] = location.hash.slice(1).split('/');
+    const [task,dbKey,modeKey,section] = location.hash.slice(1).split('/');
     const on = Object.hasOwn(programs, task);
     const board = task === 'bench';
     el('board').hidden = !board;
@@ -1252,7 +1304,8 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
       '<a href="'+codeRepo+'tree/feat/x86-translated-'+g+'">实验源码</a>').join(' ｜ ') : '';
     el('task-title').textContent = name+' 的搜索流程';
     el('task-scope').textContent = 'Xeon Gold 6330 · '+(task==='tblastn'?'500 条蛋白查询，按长度分层抽样':'500 条核酸查询，混合 150、300、600 nt')+' · 单线程五轮中位数';
-    flow(task,backend==='paired-full' ? 'full' : backend, row.profiles[backend], trial);
+    flow(task,backend==='paired-full' ? 'full' : backend, row.profiles[backend], group);
+    el('task-lookup').href = '#'+[task,db,mode,'context'].join('/');
     el('task-heading').textContent = method;
     el('task-sample').textContent = dbNames[db]+' · '+groupNames[group]+' · 完整搜索';
     const times = [['old',old],['rebuilt',ref],[control,before]];
@@ -1304,7 +1357,15 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
         (trial?'<td>'+wins(series.samples[mode],series.samples.current)+'/5</td>':'')+'</tr>';
     }).join('');
     diagnostics(row,backend,trial);
+    if (section==='context') jumpToContext();
   }
+  function jumpToContext() {
+    el('task-context').focus({preventScroll:true});
+    el('task-context').scrollIntoView({block:'center'});
+  }
+  el('task-lookup').addEventListener('click', e => {
+    if (location.hash === e.currentTarget.hash) jumpToContext();
+  });
   window.addEventListener('hashchange',renderTask);
   el('programs').hidden=false;
   renderTask();

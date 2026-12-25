@@ -14,6 +14,19 @@
 
 **加速比 = 对照中位耗时 ÷ 方案中位耗时**。蓝色表示更快，橙色表示更慢。相对重编原版衡量累计收益，组内对照衡量当前实验的增量。不同实验分别使用各自的原始计时。历史单次复核、三轮调参和五轮测试分开标注，无同期对照的单元格显示为「—」。八线程记录单独展示。ARM 的原版列使用鲲鹏本机原版，不能跨平台直接比较。
 
+## 延伸前如何查找 Context
+
+点击任务标题下的「Context」可跳到命中检查。蓝色勾选行随所选版本切换。原版按查询位置二分查找所属上下文，单次为 `O(log N)`，N 是批内上下文数。缓存版在准备阶段为每个位置查找一次并保存结果，候选延伸前按位置查数组，单次为 `O(1)`。
+
+| x86 任务 | 默认路径中的 Context 查找 |
+| --- | --- |
+| [BLASTP](https://hangbozhu.github.io/blast-search/#context) · [TBLASTN](https://hangbozhu.github.io/blast-search/#tblastn/rna/auto/context) | 双命中筛选后查 32 位表项，读取蛋白查询的上下文编号和起点 |
+| [BLASTX](https://hangbozhu.github.io/blast-search/#blastx/sprot/auto/context) · [TBLASTX](https://hangbozhu.github.io/blast-search/#tblastx/rna/auto/context) | 同样查 32 位表项，确认两个命中属于同一条查询的同一读框 |
+| [BLASTN](https://hangbozhu.github.io/blast-search/#blastn/rna/auto/context) | 适用的 11 nt 路径在读取延伸阈值时查 16 位编号表，部分边界检查仍做二分查找 |
+| [MegaBLAST](https://hangbozhu.github.io/blast-search/#megablast/rna/auto/context) | 默认 28 nt 路径保留二分查找，部分[历史实验](https://hangbozhu.github.io/blast-search/#megablast/rna/full/context)启用了缓存 |
+
+只有 BLASTP 有[单独启用 Context 缓存的记录](https://github.com/HangboZhu/BLAST-SIMD/blob/feat/x86-simd/docs/x86.md#L52-L61)。Swiss-Prot 子集上用 80 条查询，单线程各测一次，22.16 ÷ 20.56 ≈ **1.078×**，省时 7.22%。其他任务的加速比衡量整套方案，无法据此分离查表收益。
+
 ## 翻译搜索的两轮追加实验
 
 七组任务和数据库各使用 500 条查询，每种方案单线程五轮。下表汇总端到端加速比的最小和最大值。两个实验合计 588 次正式计时，包含 98 次八线程复核，均与同一线程配置的官方原始输出逐字节一致。三个任务继续使用当前默认路径。
