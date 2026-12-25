@@ -132,6 +132,7 @@ button[data-mode=gpu][aria-pressed=true] {background:var(--gpu);color:var(--pane
 .context p {margin:5px 0 10px;color:var(--muted);font-size:13px}
 .context-method {display:grid;grid-template-columns:7.5em 1fr auto;align-items:center;gap:6px;padding:7px 9px;color:var(--muted);font-size:13px}
 .context-method[aria-current=true] {color:var(--blue);background:var(--blue-fill);border-radius:6px;font-weight:600}
+.context-method.gpu-only[aria-current=true] {color:var(--gpu);background:var(--gpu-fill)}
 .context-method[aria-current=true] span:before {content:"✓ ";font-weight:700}
 .context-method code,.context-method b {font:500 12px/1.5 var(--mono);overflow-wrap:anywhere}
 .context .notation {font-size:12px;margin:8px 0 0}
@@ -466,14 +467,20 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   <div class="context" id="context" role="group" aria-labelledby="context-title">
    <h3 id="context-title">Context 查找 · 命中属于哪条查询？</h3>
    <p>多条查询拼接成一批后，BLASTP 先用位置 q 找到所属的查询上下文（Context），再确认两个命中属于同一条查询，读取对应的 X-drop 和得分阈值。</p>
-   <div class="context-method cpu-only" id="binary-search">
+   <div class="context-method" id="binary-search">
     <span>原版二分查找</span><code>BSearchContextInfo(q, query_info)</code><b>O(log N)</b>
    </div>
-   <div class="context-method cpu-only" id="cached-lookup">
-    <span>优化版查数组</span><code id="lookup-code">work-&gt;fast-&gt;context[q]</code><b>O(1)</b>
+   <div class="context-method" id="cached-lookup">
+    <span class="cpu-only">优化版查数组</span><span class="gpu-only">CPU 查数组</span><code id="lookup-code">work-&gt;fast-&gt;context[q]</code><b>O(1)</b>
+   </div>
+   <div class="context-method gpu-only" aria-current="true">
+    <span>GPU 查数组</span><code>params[q]</code><b>O(1)</b>
    </div>
    <p class="notation cpu-only">N 是本批的上下文数。缓存版为每个查询位置做一次二分查找并保存结果，延伸前直接查数组。当前默认版用一个 32 位整数保存上下文编号和起点。</p>
-   <p class="gpu-only">GPU 按位置读取查询起点和阈值。如果前一个候选还在队列中，同一对角线上只相隔 1 或 2 个位置的命中先记为重叠。等候选算完，再按原顺序更新起点，减少提前执行的延伸。</p>
+   <p class="gpu-only">原版要在 N 条查询中二分查找。CPU 优化版按位置 q 查出查询编号和起点，再按编号取阈值。GPU 版提前把三个值存进 <code>params[q]</code>，各线程按位置直接读取。</p>
+   <p class="gpu-only">筛选双命中时，GPU 读取查询起点 <code>params[q][0]</code>，检查前一个命中是否越界。无间隙延伸时，用 X-drop <code>params[q][1]</code> 判断何时停止，用得分阈值 <code>params[q][2]</code> 判断是否保留结果。<a href="https://github.com/HangboZhu/BLAST-SIMD/blob/main/c%2B%2B/src/algo/blast/core/aa_ungapped.c#L406-L411">查看建表代码 ↗</a></p>
+   <h3 class="gpu-only">对角线检查 · 怎样减少重复延伸？</h3>
+   <p class="gpu-only">如果前一个候选还在队列中，同一对角线上只相隔 1 或 2 个位置的命中先记为重叠。等候选算完，再按原顺序更新起点，减少提前执行的延伸。</p>
    <p class="notation gpu-only">提前计算的候选从 4.42 亿降至 0.97 亿，减少 78.14%。<a href="https://github.com/HangboZhu/BLAST-SIMD/blob/main/docs/gpu-blastp/diagonal/README.md">查看对角线实验 ↗</a></p>
   </div>
  </li>
@@ -1008,9 +1015,9 @@ const bench = JSON.parse(document.getElementById('multi-data').textContent);
     const selected = modes[mode];
     buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
     byId('binary-search').setAttribute('aria-current', String(mode === 'base'));
-    byId('cached-lookup').setAttribute('aria-current', String(mode !== 'base'));
-    byId('lookup-code').textContent = mode === 'auto' ? 'work->fast->context[q]' : 'work->context[q]';
-    byId('protein-lookup').textContent = gpu ? '双命中 · 对角线 ↓' : 'Context · '+(mode === 'base' ? '二分查找' : mode === 'auto' ? '32 位查表' : '数组查表')+' ↓';
+    byId('cached-lookup').setAttribute('aria-current', String(!gpu && mode !== 'base'));
+    byId('lookup-code').textContent = gpu || mode === 'auto' ? 'work->fast->context[q]' : 'work->context[q]';
+    byId('protein-lookup').textContent = gpu ? 'GPU 查表 · 对角线 ↓' : 'Context · '+(mode === 'base' ? '二分查找' : mode === 'auto' ? '32 位查表' : '数组查表')+' ↓';
     byId('protein-extension').textContent = '延伸 · '+(gpu ? '候选补位' : mode === 'base' ? '原版' : mode === 'auto' ? 'score-unroll' : '标量 Int32')+' ↓';
     byId('protein-lookup').href = '#'+mode+'/context';
     byId('protein-extension').href = '#'+mode+'/extension';
