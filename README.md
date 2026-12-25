@@ -1,6 +1,37 @@
-# BLAST 搜索流程与 x86 优化
+# BLAST 搜索流程与 SIMD 实验看板
 
-在顶部选择任务、数据库和实现。流程图、计时条和加速比会随选择同步更新。展开计算方式可查看五轮秒数，每个任务另有八线程复核。
+[打开看板](https://hangbozhu.github.io/blast-search/) · [全部实验](https://hangbozhu.github.io/blast-search/#bench) · [BLAST-SIMD 源码与报告](https://github.com/HangboZhu/BLAST-SIMD)
+
+在顶部选择任务、数据库和实现，流程图、计时条、计数与加速比会同步更新。打开「全部实验」可按任务、库、线程数和实验组筛选。每张表可独立更换组内对照。点击方案名可展开原始模式名、各轮秒数、计算式和胜次。
+
+| 实验入口 | 主要对比 |
+| --- | --- |
+| [BLASTP · Xeon](https://hangbozhu.github.io/blast-search/#bench/blastp/sprot) | AVX2、AVX-512、Word + Hit、多候选延伸、Int16 / Int32、混合调度、预延伸、预测、跨序列和评分优化 |
+| [BLASTP · 鲲鹏](https://hangbozhu.github.io/blast-search/#bench/arm/sprot) | NEON 固定批次、补位、评分表、Int8 / Int16、有间隙延伸和四路命中扫描 |
+| [BLASTP · 小样本调参](https://hangbozhu.github.io/blast-search/#bench/sample/sprot) | 80 条查询与 57,462 条目标序列，比较队列阈值、预测门槛、排序和评分方式 |
+| [BLASTN](https://hangbozhu.github.io/blast-search/#bench/blastn/rna) · [MegaBLAST](https://hangbozhu.github.io/blast-search/#bench/megablast/mito) | 初筛、BLASTN 查词步长对照和默认复核 |
+| [BLASTX](https://hangbozhu.github.io/blast-search/#bench/blastx/sprot) · [TBLASTN](https://hangbozhu.github.io/blast-search/#bench/tblastn/rna) · [TBLASTX](https://hangbozhu.github.io/blast-search/#bench/tblastx/mito) | 初筛、默认复核、四种分块扫描和四种多候选延伸 |
+
+**加速比 = 对照中位耗时 ÷ 方案中位耗时**。蓝色表示更快，橙色表示更慢。相对重编原版衡量累计收益，组内对照衡量当前实验的增量。不同实验分别使用各自的原始计时。历史单次复核、三轮调参和五轮测试分开标注，无同期对照的单元格显示为「—」。八线程记录单独展示。ARM 的原版列使用鲲鹏本机原版，不能跨平台直接比较。
+
+## 翻译搜索的两轮追加实验
+
+七组任务和数据库各使用 500 条查询，每种方案单线程五轮。下表汇总端到端加速比的最小和最大值。两个实验合计 588 次正式计时，包含 98 次八线程复核，均与同一线程配置的官方原始输出逐字节一致。三个任务继续使用当前默认路径。
+
+| 方案 | 相对官方 | 相对重编 | 相对同期 main | 胜 main |
+| --- | ---: | ---: | ---: | ---: |
+| 分块标量 | 1.366×–1.483× | 1.371×–1.483× | 0.837×–0.909× | 0/35 |
+| Word | 1.380×–1.501× | 1.385×–1.501× | 0.845×–0.919× | 0/35 |
+| 分块 Hit | 1.408×–1.619× | 1.413×–1.619× | 0.889×–0.961× | 0/35 |
+| [Word + Hit](https://hangbozhu.github.io/blast-search/#blastx/sprot/word-hit) | 1.471×–1.701× | 1.477×–1.700× | 0.955×–1.006× | 4/35 |
+| 固定批次 | 1.172×–1.283× | 1.176×–1.288× | 0.705×–0.787× | 0/35 |
+| [动态补位](https://hangbozhu.github.io/blast-search/#tblastn/mito/refill32) | 1.262×–1.393× | 1.267×–1.392× | 0.774×–0.845× | 0/35 |
+| 同序列预测 | 1.401×–1.594× | 1.407×–1.592× | 0.890×–0.938× | 0/35 |
+| [跨序列预测](https://hangbozhu.github.io/blast-search/#tblastx/rna/cross32) | 1.324×–1.458× | 1.330×–1.456× | 0.825×–0.886× | 0/35 |
+
+以 BLASTX 在 Swiss-Prot 上的 Word + Hit 为例，官方版 543.77 秒，组合版 330.52 秒，累计加速 1.645×。将组内对照切到分块 Hit，345.43 ÷ 330.52 ≈ 1.045×。切回同期 main，327.06 ÷ 330.52 ≈ 0.990×，组合版多用 1.06% 的时间。
+
+[分块查词报告](https://github.com/HangboZhu/BLAST-SIMD/tree/main/docs/x86-translated-word) · [查词源码](https://github.com/HangboZhu/BLAST-SIMD/tree/feat/x86-translated-word) · [并行延伸报告](https://github.com/HangboZhu/BLAST-SIMD/tree/main/docs/x86-translated-extension) · [延伸源码](https://github.com/HangboZhu/BLAST-SIMD/tree/feat/x86-translated-extension)
 
 ## 核酸与翻译搜索
 
@@ -18,7 +49,12 @@
 
 [完整实验报告与计时数据](https://github.com/HangboZhu/BLAST-SIMD/tree/main/docs/x86-multisearch) · [BLASTN 扫描对照](https://hangbozhu.github.io/blast-search/#blastn/mito/scalar-dp) · [TBLASTX Hit-Level](https://hangbozhu.github.io/blast-search/#tblastx/mito/avx512-hit)
 
-网页离线可用。维护者可用 `python3 refresh.py /path/to/BLAST-SIMD/docs/x86-multisearch` 更新内嵌数据，保留 BLASTP 历史实验。
+网页离线可用。更新数据时使用含历史实验分支的完整 BLAST-SIMD 仓库，检出最新 main 后运行以下命令。刷新脚本核对核酸与翻译搜索的逐轮记录、结果哈希和中位数，并用 Git 读取固定提交中的 BLASTP 历史计时。
+
+```bash
+python3 -B refresh.py ../BLAST-SIMD/docs/x86-multisearch
+python3 -B refresh.py --check ../BLAST-SIMD/docs/x86-multisearch
+```
 
 ## BLASTP
 

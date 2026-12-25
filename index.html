@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="查看 BLASTP、BLASTN、MegaBLAST、BLASTX、TBLASTN 与 TBLASTX 的搜索流程、x86 实现、五轮实测和加速比计算。">
+<meta name="description" content="查看六种 BLAST 搜索的优化流程、x86 与 ARM64 实验、逐轮计时和各方案相对原版及同期对照的加速比。">
 <title>BLAST 搜索流程与 x86 实测 · BLAST-SIMD</title>
 <style>
 :root {
@@ -253,6 +253,80 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
  #task-modes button {min-height:40px;font-size:12px}
 }
 @media(max-width:359px) {#task-modes {grid-template-columns:repeat(2,minmax(0,1fr))}}
+.programs a:last-child {margin-left:auto}
+.all-link {font-size:13px;font-weight:600}
+#task-extras {margin:-6px 0 18px}
+.trial-row {display:grid;grid-template-columns:120px repeat(4,minmax(0,1fr));gap:7px;align-items:center;margin-bottom:7px}
+.trial-row strong {font-size:14px}
+.trial-row small {display:block;font-size:12px;color:var(--muted)}
+.trial-row button {display:flex;flex-wrap:wrap;gap:3px 10px;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line);padding:8px}
+.trial-row b {font:600 13px var(--mono)}
+.trial-row button:hover {border-color:var(--guide)}
+.trial-row button[aria-pressed=true] {background:var(--blue-fill);border-color:var(--blue);color:var(--blue)}
+#task-delta {margin-top:12px;padding:11px 13px;border-left:3px solid var(--blue);background:var(--neutral);font-size:13px;white-space:pre-line}
+#task-delta strong {font-size:15px}
+#board .heading {margin-bottom:18px}
+.filters {display:grid;grid-template-columns:1.2fr 1fr .75fr 1.5fr;gap:12px}
+.filters label {color:var(--muted);font-size:12px;min-width:0}
+.filters select {display:block;width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel);font:600 14px system-ui;color:var(--text);padding:9px 8px;margin-top:5px;min-height:42px}
+.filters select:disabled {opacity:.8}
+#board-scope {color:var(--muted);font-size:13px;margin-top:14px}
+.bench-set {margin-top:18px;overflow:hidden}
+.bench-set .panel-title {padding:14px 20px}
+.bench-set h2 {font-size:17px}
+.bench-set .caption,.bench-set label,.bench-set h2 small {font:13px/1.5 system-ui;color:var(--muted)}
+.bench-set select {max-width:58vw;border:1px solid var(--line);border-radius:6px;color:var(--text);background:var(--panel);font:600 13px system-ui;padding:6px}
+.bench-set a {font-weight:600;font-size:13px}
+.bench-set table {table-layout:fixed;margin:0;font-size:14px}
+.bench-set :is(td,th) {padding:10px 14px;overflow-wrap:anywhere}
+.bench-set thead {font-size:12px;color:var(--muted);background:var(--paper)}
+.bench-set th:first-child {width:28%;padding-left:20px}
+.bench-set th:last-child {width:23%}
+.bench-set tbody td {font-family:var(--mono)}
+.bench-set tbody th {color:var(--text);font-weight:600}
+.bench-set button {font-size:13px;min-height:28px;padding:1px 4px;text-align:left;color:var(--text);overflow-wrap:anywhere}
+.bench-set button:before {content:"＋";color:var(--blue);margin-right:6px}
+.bench-set button[aria-expanded=true]:before {content:"−"}
+.bench-set tr.reference {background:var(--neutral)}
+.bench-set .faster {color:var(--blue);font-weight:700}
+.bench-set .slower {color:var(--orange);font-weight:700}
+.bench-set .delta {display:grid;grid-template-columns:1fr 6.5em;align-items:center;gap:8px}
+.bench-set .delta i {display:block;height:7px;background:linear-gradient(90deg,transparent 49%,var(--guide) 49% 51%,transparent 51%),var(--neutral)}
+.bench-set .delta i:before {content:"";display:block;height:100%;background:currentColor;width:var(--w);margin-left:var(--x)}
+.bench-set .explain td {font:13px/1.8 var(--mono);color:var(--muted);text-align:left;background:var(--blue-fill);padding:12px 24px}
+.bench-set .explain p {margin:0 0 3px}
+.bench-set .explain a {margin-right:16px}
+.bench-set .caption {margin:0;padding:12px 20px}
+@media(max-width:900px) {
+ .trial-row {grid-template-columns:100px repeat(4,minmax(0,1fr))}
+ .bench-set :is(td,th) {padding:8px 6px}
+ .bench-set .delta {display:block}
+ .bench-set .delta i {display:none}
+ .bench-set th:last-child {width:17%}
+ .filters {grid-template-columns:1fr 1fr}
+}
+@media(max-width:740px) {
+ .programs a:last-child {grid-column:1/-1;margin:0}
+ .trial-row {grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ .trial-row>div {grid-column:1/-1}
+ .trial-row small {display:inline;margin-left:8px}
+ .trial-row button {font-size:12px;padding:5px 1px;flex-direction:column;align-self:stretch}
+ .trial-row b {font-size:11px}
+ .bench-set thead {display:none}
+ .bench-set tbody,.bench-set table,.bench-set tr {display:block}
+ .bench-set tr:not(.explain) {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 10px;border-bottom:1px solid var(--line)}
+ .bench-set th:first-child {grid-column:1/4;width:auto;padding:0}
+ .bench-set :is(td,th) {display:block;border:0;padding:0}
+ .bench-set tbody td {font-size:12px;text-align:center}
+ .bench-set tbody td:first-of-type {text-align:right;align-self:center}
+ .bench-set tbody td:first-of-type:after {content:" s"}
+ .bench-set td[data-col]:before {content:attr(data-col);display:block;font:11px/1.7 system-ui;color:var(--muted);padding-top:4px}
+ .bench-set .explain td {padding:10px 12px;font-size:12px;text-align:left}
+ .bench-set .explain td:first-of-type {text-align:left}
+ .bench-set .explain td:first-of-type:after {content:none}
+ .bench-set .caption,.bench-set .panel-title {padding:10px 12px}
+ .bench-set button {min-height:36px}
+}
 </style>
 </head>
 <body>
@@ -273,6 +347,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
  <nav class="wrap programs" id="programs" aria-label="选择搜索程序" hidden>
   <a href="#auto">BLASTP</a><a href="#blastn">BLASTN</a><a href="#megablast">MegaBLAST</a>
   <a href="#blastx">BLASTX</a><a href="#tblastn">TBLASTN</a><a href="#tblastx">TBLASTX</a>
+  <a href="#bench" id="bench-link">全部实验</a>
  </nav>
 </header>
 <main class="wrap" id="protein">
@@ -280,6 +355,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   <div>
    <h1>BLASTP 的搜索流程</h1>
    <p class="eyebrow">BLAST+ 2.17.0 · Xeon Gold 6330 · 三残基词 · 双命中 <a class="jump" href="#results">查看耗时与加速比 ↓</a></p>
+   <a class="all-link" id="protein-all" href="#bench/blastp/sprot">对比全部 BLASTP 实验与 ARM 实测 →</a>
   </div>
   <div class="switch" role="group" aria-label="选择 BLASTP 实现" hidden>
    <button type="button" data-mode="base" aria-pressed="false">原版</button>
@@ -466,6 +542,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
  </div>
  <section class="experiments" aria-labelledby="experiments-title">
   <h2 id="experiments-title">为什么保留逐个候选的标量延伸？</h2>
+  <a class="all-link" id="extension-all" href="#bench/blastp/sprot/extension">对比各调度方式的加速比和逐轮耗时 →</a>
   <p>X-drop 让每个候选在不同位置停止。许多候选很快就结束，筛选、组批和转交状态的开销容易抵消并行收益。最终采用的 <strong>score-unroll</strong> 直接减少每个候选的评分和写入，三库单线程共 <strong>15 轮都快于旧评分路径</strong>。</p>
   <details>
    <summary>查看固定批次、动态补位和跨 Subject 调度的实验结论</summary>
@@ -478,10 +555,11 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
 </main>
 <main class="wrap" id="multi" hidden>
  <div class="heading">
-  <div><h1 id="task-title"></h1><p class="eyebrow" id="task-scope"></p></div>
+  <div><h1 id="task-title"></h1><p class="eyebrow" id="task-scope"></p><a class="all-link" id="task-all">对比这个库上的全部方案 →</a></div>
   <div class="databases" id="task-dbs" role="group" aria-label="选择目标数据库"></div>
  </div>
  <div id="task-modes" class="switch" role="group" aria-label="选择搜索实现"></div>
+ <div id="task-extras" hidden></div>
  <div class="layout">
   <div>
    <section>
@@ -496,11 +574,12 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     <p id="task-choice"></p>
     <div class="scroll">
      <table aria-label="所选版本各库单线程五轮结果">
-      <thead><tr><th>目标库</th><th>中位秒数</th><th>对官方</th><th>对重编</th><th>对旧 main</th><th>双赢</th></tr></thead>
+      <thead><tr><th>目标库</th><th>中位秒数</th><th>对官方</th><th>对重编</th><th id="summary-ref">对旧 main</th><th>双赢</th><th id="summary-win" hidden>胜 main</th></tr></thead>
       <tbody id="task-summary"></tbody>
      </table>
     </div>
-    <p class="caption">双赢表示同一轮同时快于官方和重编版。每个库都要有至少 4 轮双赢，且相对两版的中位耗时都至少减少 5%。另检查旧 main、八线程和输出一致性。</p>
+    <p class="caption">双赢表示同一轮同时快于官方和重编版。每个库都要有至少 4 轮双赢，且相对两版的中位耗时都至少减少 5%。另检查同期 main、八线程和输出一致性。</p>
+    <p class="caption" id="task-source"></p>
     <p class="caption"><a href="https://github.com/HangboZhu/BLAST-SIMD/tree/main/docs/x86-multisearch">完整实验报告与查询清单</a> · <a href="https://github.com/HangboZhu/BLAST-SIMD/blob/main/docs/x86-multisearch/verification.tsv">默认路径逐轮计时</a> · <a href="https://github.com/HangboZhu/BLAST-SIMD/tree/feat/x86-multisearch">实验代码</a></p>
    </section>
   </div>
@@ -511,12 +590,13 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     <div id="task-times"></div>
     <div aria-live="polite" aria-atomic="true">
      <div class="gains" id="task-gains"></div>
+     <div id="task-delta" hidden></div>
      <p id="task-math"></p>
     </div>
     <details>
      <summary>查看五轮耗时与计算方式</summary>
      <table aria-label="单线程完整搜索时间，单位为秒">
-      <thead><tr><th>秒</th><th>官方</th><th>重编</th><th>旧 main</th><th>所选</th></tr></thead>
+      <thead><tr><th>秒</th><th>官方</th><th>重编</th><th id="round-ref">旧 main</th><th>所选</th></tr></thead>
       <tbody id="task-rounds"></tbody>
      </table>
      <p class="caption">加速比 = 对照中位耗时 ÷ 所选中位耗时。省时比例 = 1 − 所选中位耗时 ÷ 对照中位耗时。小于 1× 表示变慢。</p>
@@ -529,9 +609,9 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     <p id="task-diag"></p>
     <p class="caption" id="task-counter"></p>
     <details>
-     <summary>八线程验证 · main 默认路径</summary>
+     <summary id="eight-title">八线程验证 · main 默认路径</summary>
      <table aria-label="八线程完整搜索一次的秒数">
-      <thead><tr><th>官方</th><th>重编</th><th>旧 main</th><th>当前默认</th></tr></thead>
+      <thead><tr><th>官方</th><th>重编</th><th id="eight-ref">旧 main</th><th id="eight-selected">当前默认</th></tr></thead>
       <tbody id="task-eight"></tbody>
      </table>
      <p class="caption" id="task-thread-note"></p>
@@ -540,8 +620,22 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   </aside>
  </div>
 </main>
+<main class="wrap" id="board" hidden>
+ <div class="heading">
+  <div><h1>实验加速比</h1><p class="eyebrow">对照耗时 ÷ 方案耗时 · 大于 1× 表示加速 · 点击方案名查看每轮耗时与算式</p></div>
+  <a class="all-link" id="back-flow">查看搜索流程 →</a>
+ </div>
+ <div class="filters">
+  <label>搜索任务<select id="bench-task"></select></label>
+  <label>目标库<select id="bench-db"></select></label>
+  <label>线程数<select id="bench-threads"></select></label>
+  <label>实验组<select id="bench-group"></select></label>
+ </div>
+ <p id="board-scope" aria-live="polite"></p>
+ <div id="bench-sets"></div>
+</main>
 <footer class="wrap">
- <span>BLAST-SIMD · x86-64</span>
+ <span>BLAST-SIMD · x86-64 / ARM64</span>
  <span id="foot-task">NCBI BLAST+ 2.17.0 · 普通 BLASTP · 含有间隙延伸与组成校正</span>
 </footer>
 <script>
@@ -655,6 +749,9 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   }
 
   function renderResults() {
+    byId('protein-all').href = '#bench/blastp/'+database;
+    byId('extension-all').href = '#bench/blastp/'+database+'/extension';
+    if (!byId('protein').hidden) byId('bench-link').href = byId('protein-all').hash;
     const word = mode === 'word';
     const {title, alignments, vectorPct, savedPct} = measurements[database];
     const data = word ? historical[database] : measurements[database];
@@ -763,7 +860,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
 })();
 </script>
 <script id="multi-data" type="application/json">
-{"defaults":{"blastn":"adaptive","megablast":"original","blastx":"full","tblastn":"translate","tblastx":"translate"},"cases":{"blastn-rna":{"trial":{"old":[22.2,22.75,22.81,25.75,23.2],"rebuilt":[22.6,30.99,23.93,24.92,28.02],"previous":[22.97,23.66,30.47,30.47,26.82],"scalar-opt":[22.48,22.47,22.04,22.43,22.59],"word":[23.08,22.69,23.15,23.11,22.69],"avx512-hit":[22.63,23.43,23.21,22.65,23.12],"score-unroll":[22.16,21.44,22.06,22.12,22.14],"full":[18.49,18.98,19.31,18.39,18.46]},"verify":{"old":[22.76,22.73,22.98,23.02,23.02],"rebuilt":[23.2,23.17,23.33,23.39,23.49],"previous":[23.29,23.38,23.47,23.74,23.6],"auto":[18.89,18.79,19.16,19.34,19.38]},"eight":{"old":5.11,"rebuilt":5.19,"previous":5.23,"auto":4.65},"partitions":[],"output":{"sha256":"e3bdd9c254b38db44ee722797bc4ce10710cad3c2952cab290f09006c74ea7ae","rows":44163,"no_hit":6,"same_source":250,"cross_source":244},"profiles":{"scalar-opt":{"blocks":0,"jobs":16818966,"diag":0,"conflicts":0,"words":200254700,"pack_s":0.006739},"word":{"blocks":12465239,"jobs":16818966,"diag":0,"conflicts":0,"words":200254700,"pack_s":2e-06},"avx512-hit":{"blocks":12465239,"jobs":16818966,"diag":23625808,"conflicts":6762363,"words":200254700,"pack_s":2e-06},"score-unroll":{"blocks":12465239,"jobs":16818966,"diag":23625808,"conflicts":6762363,"words":200254700,"pack_s":0.006725},"full":{"blocks":12465239,"jobs":16818966,"diag":23625808,"conflicts":6762363,"words":200254700,"pack_s":0.006681},"paired-full":{"words":200254700,"blocks":12465239,"diag":23625808,"conflicts":6762363,"jobs":16818966,"pack_s":0.006735},"scalar-dp":{"words":200254700,"blocks":0,"diag":0,"conflicts":0,"jobs":16818966,"pack_s":0.006512}},"dispatch":"paired-full","ablation":{"old":[22.46,22.43,22.43,22.44,22.51],"rebuilt":[22.97,22.86,22.85,23.04,22.91],"previous":[23.05,23.1,23.25,23.0,22.99],"scalar-dp":[19.51,18.94,18.91,18.91,18.99],"paired-full":[18.49,18.96,18.43,18.4,18.43]}},"blastn-mito":{"trial":{"old":[145.86,144.77,146.41,189.98,148.45],"rebuilt":[152.0,150.12,156.11,172.75,150.19],"previous":[161.69,149.92,180.12,154.3,156.09],"scalar-opt":[144.78,147.17,149.03,145.09,145.07],"word":[160.44,161.26,154.66,151.83,152.14],"avx512-hit":[151.63,151.71,151.14,151.81,152.09],"score-unroll":[148.87,148.28,149.21,149.06,148.29],"full":[135.08,135.91,139.9,137.14,137.57]},"verify":{"old":[146.05,144.68,144.84,144.84,146.43],"rebuilt":[150.93,149.61,149.65,149.55,150.91],"previous":[150.92,150.0,149.96,149.56,151.11],"auto":[133.29,131.6,131.7,131.78,133.22]},"eight":{"old":27.43,"rebuilt":28.1,"previous":28.59,"auto":26.18},"partitions":[],"output":{"sha256":"b066e6ca78717fba255d43e1bb790ddd483bae1f00c89667196f7f2ab62e18ea","rows":128440,"no_hit":29,"same_source":247,"cross_source":224},"profiles":{"scalar-opt":{"blocks":0,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":0.005019},"word":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":1.1e-05},"avx512-hit":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":9.999999999999999e-06},"score-unroll":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":0.005009},"full":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":0.0050019999999999995},"paired-full":{"words":1780908816,"blocks":111242122,"diag":0,"conflicts":0,"jobs":63704790,"pack_s":0.005011000000000001},"scalar-dp":{"words":1780908816,"blocks":0,"diag":0,"conflicts":0,"jobs":63704790,"pack_s":0.005005999999999999}},"dispatch":"scalar-dp","ablation":{"old":[144.88,144.94,145.13,145.08,147.57],"rebuilt":[149.66,150.25,149.93,153.47,149.64],"previous":[150.16,150.1,153.42,150.38,149.84],"scalar-dp":[136.7,132.17,132.17,132.49,132.34],"paired-full":[135.4,138.92,135.41,135.28,135.39]}},"megablast-rna":{"trial":{"old":[0.9,0.88,0.84,0.92,0.93],"rebuilt":[0.99,1.08,0.99,0.92,0.96],"previous":[1.21,0.85,0.96,0.97,0.95],"scalar-opt":[0.82,0.81,0.77,0.8,0.81],"word":[0.78,0.74,0.78,0.79,0.74],"avx512-hit":[0.79,0.78,0.79,0.77,0.78],"score-unroll":[0.8,0.79,0.79,0.79,0.75],"full":[0.79,0.78,0.79,0.8,0.79]},"verify":{"old":[0.82,0.8,0.82,0.82,0.81],"rebuilt":[0.83,0.82,0.83,0.82,0.83],"previous":[0.83,0.85,0.84,0.84,0.85],"auto":[0.83,0.81,0.82,0.84,0.83]},"eight":{"old":0.4,"rebuilt":0.41,"previous":0.41,"auto":0.4},"partitions":[],"output":{"sha256":"ca7a04f801c52c4e43d6dd566ddc393dde7d47e50285eec1d3af80c29b062745","rows":3537,"no_hit":250,"same_source":250,"cross_source":0},"profiles":{"scalar-opt":{"blocks":0,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":0.006643},"word":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":2e-06},"avx512-hit":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":4e-06},"score-unroll":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":0.006646},"full":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":0.006868}}},"megablast-mito":{"trial":{"old":[8.61,8.44,8.76,10.28,9.99],"rebuilt":[9.17,12.17,12.12,10.42,10.41],"previous":[10.46,9.47,10.45,10.01,10.23],"scalar-opt":[8.54,8.57,8.46,8.54,8.51],"word":[8.44,8.38,8.56,8.51,8.38],"avx512-hit":[8.49,8.49,8.49,8.38,8.52],"score-unroll":[8.52,8.37,8.49,8.45,8.51],"full":[8.36,8.58,8.56,8.43,8.39]},"verify":{"old":[8.39,8.39,8.38,8.44,8.41],"rebuilt":[8.46,8.49,8.48,8.5,8.46],"previous":[8.51,8.52,8.52,8.55,8.51],"auto":[8.4,8.46,8.46,8.49,8.39]},"eight":{"old":3.89,"rebuilt":3.92,"previous":3.91,"auto":3.83},"partitions":[],"output":{"sha256":"d229666485a072383da97f8030ea5e2af738402849dce99491062b80c41a6e3b","rows":42299,"no_hit":255,"same_source":244,"cross_source":1},"profiles":{"scalar-opt":{"blocks":0,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":0.0067729999999999995},"word":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":3e-06},"avx512-hit":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":2e-06},"score-unroll":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":0.006641},"full":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":0.006635}}},"blastx-sprot":{"trial":{"old":[564.8,547.02,543.79,543.63,545.82],"rebuilt":[548.43,548.72,545.37,545.79,549.09],"previous":[540.47,537.6,534.21,536.77,534.58],"scalar-opt":[366.45,367.16,367.4,366.58,366.26],"avx512-hit":[335.8,335.29,334.18,334.55,332.07],"score-unroll":[335.71,334.93,332.83,335.5,335.39],"full":[325.51,329.32,327.69,325.43,325.7]},"verify":{"old":[542.58,541.82,542.33,542.08,542.54],"rebuilt":[545.54,544.78,544.84,545.11,544.89],"previous":[534.84,533.87,533.19,533.11,533.59],"auto":[326.48,326.66,326.08,328.98,325.27]},"eight":{"old":78.95,"rebuilt":79.57,"previous":78.1,"auto":50.6},"partitions":[],"output":{"sha256":"4ec998853908a6f7b1905932c70ef56d5d6b1074f70ce745fad2c6914895415a","rows":85001,"no_hit":50,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":3057198878,"jobs":865878101,"lane_use":0.8692125371889201,"coverage":0.8628565650119485,"pack_s":0.05696800000000001,"conflict_hits":0},"full":{"blocks":3057198878,"jobs":865878101,"lane_use":0.8692125371889201,"coverage":0.8628565650119485,"pack_s":0.133321,"conflict_hits":0}}},"blastx-nr148":{"trial":{"old":[567.19,568.17,565.9,566.03,563.58],"rebuilt":[567.85,564.46,564.1,565.95,564.0],"previous":[554.7,558.65,558.41,557.24,556.18],"scalar-opt":[373.28,370.99,370.49,370.85,370.34],"avx512-hit":[323.94,325.0,324.8,326.97,327.17],"score-unroll":[334.68,334.99,334.42,328.2,331.9],"full":[324.02,327.91,332.18,321.67,326.47]},"verify":{"old":[563.24,563.0,563.98,562.98,563.41],"rebuilt":[562.79,563.18,562.91,562.42,562.78],"previous":[553.08,552.74,553.13,553.18,553.6],"auto":[324.63,322.6,323.48,324.0,321.22]},"eight":{"old":74.98,"rebuilt":75.47,"previous":74.24,"auto":45.56},"partitions":[],"output":{"sha256":"b0fe07b61715b029d2b139594fbb9a724187ca545912c274131638c9a646efe0","rows":49999,"no_hit":42,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":3036502881,"jobs":859487187,"lane_use":0.8706402151113256,"coverage":0.86304219915809,"pack_s":0.056736,"conflict_hits":0},"full":{"blocks":3036502881,"jobs":859487187,"lane_use":0.8706402151113256,"coverage":0.86304219915809,"pack_s":0.13302199999999997,"conflict_hits":0}}},"blastx-nr012":{"trial":{"old":[581.59,580.43,581.21,581.15,582.12],"rebuilt":[581.32,581.48,580.93,581.38,584.05],"previous":[572.39,571.83,571.8,571.73,571.74],"scalar-opt":[382.75,387.95,383.19,387.4,386.99],"avx512-hit":[338.56,357.27,340.38,337.95,334.7],"score-unroll":[345.41,346.01,345.83,337.91,344.97],"full":[333.31,332.39,341.28,339.8,340.93]},"verify":{"old":[581.57,580.55,580.34,580.16,580.79],"rebuilt":[580.43,580.1,581.42,579.95,581.04],"previous":[571.18,570.66,571.81,570.37,570.46],"auto":[331.65,331.7,331.47,334.31,334.87]},"eight":{"old":77.3,"rebuilt":77.82,"previous":76.43,"auto":46.37},"partitions":[],"output":{"sha256":"ca23db03f756522fd1a5dee1a6827ce237df2904ed3869e3e8ef74025d024d6a","rows":51060,"no_hit":47,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":3136090855,"jobs":887678111,"lane_use":0.8706135891748583,"coverage":0.863017632239508,"pack_s":0.05674900000000001,"conflict_hits":0},"full":{"blocks":3136090855,"jobs":887678111,"lane_use":0.8706135891748583,"coverage":0.863017632239508,"pack_s":0.13316099999999997,"conflict_hits":0}}},"tblastn-rna":{"trial":{"old":[1094.39,1128.11,1089.24,1094.54,1112.15],"rebuilt":[1095.7,1096.27,1093.89,1100.58,1114.86],"previous":[1079.52,1075.38,1072.6,1088.16,1089.14],"scalar-opt":[832.19,833.0,822.97,821.37,821.61],"avx512-hit":[784.54,777.56,810.81,778.4,778.55],"score-unroll":[791.28,781.21,793.24,783.15,780.89],"full":[725.86,718.06,727.75,729.33,715.95],"translate":[717.58,719.51,711.28,724.06,722.99]},"verify":{"old":[1084.9,1085.66,1087.4,1084.63,1085.44],"rebuilt":[1091.23,1091.11,1089.92,1089.63,1089.88],"previous":[1071.0,1071.02,1071.37,1070.84,1071.02],"auto":[709.98,708.23,708.92,707.34,706.86]},"eight":{"old":155.85,"rebuilt":156.93,"previous":153.09,"auto":103.69},"partitions":[38,44,42,38,32,37,38,30,28,43,30,42,35,23],"output":{"sha256":"c8e34fe71cc03f3d8d93ad98b82d47661d1842e8f2b6e5be2ac56c1d0ebb192c","rows":156714,"no_hit":2,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":4302181862,"jobs":1183644883,"lane_use":0.8500084829747255,"coverage":0.8409440071356132,"pack_s":0.035825,"conflict_hits":0},"translate":{"blocks":4302181862,"jobs":1183644883,"lane_use":0.8500084829747255,"coverage":0.8409440071356132,"pack_s":0.08154,"conflict_hits":0}}},"tblastn-mito":{"trial":{"old":[1789.87,1791.09,1790.23,1780.88,1784.39],"rebuilt":[1772.08,1772.72,1768.49,1776.3,1772.65],"previous":[1744.32,1739.73,1743.33,1747.04,1747.51],"scalar-opt":[1173.53,1181.8,1172.35,1172.92,1171.51],"avx512-hit":[1118.62,1115.39,1112.27,1108.59,1110.18],"score-unroll":[1128.7,1127.08,1130.08,1129.96,1132.78],"full":[1120.21,1122.18,1126.28,1131.8,1130.85],"translate":[1118.71,1133.72,1110.58,1106.04,1124.36]},"verify":{"old":[1778.74,1779.11,1779.7,1776.69,1780.71],"rebuilt":[1761.11,1762.35,1760.49,1761.17,1763.29],"previous":[1730.52,1733.1,1730.85,1730.31,1731.81],"auto":[1119.82,1104.09,1111.33,1100.1,1123.71]},"eight":{"old":228.27,"rebuilt":226.09,"previous":222.47,"auto":141.31},"partitions":[],"output":{"sha256":"0f3e54b23773748392a8a2a8f40c7e96842d41bb42db3b3cdca144b32a672b83","rows":3265,"no_hit":275,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":10058801956,"jobs":2345499791,"lane_use":0.8239192443595615,"coverage":0.8090916265087671,"pack_s":0.035385999999999994,"conflict_hits":0},"translate":{"blocks":10058801956,"jobs":2345499791,"lane_use":0.8239192443595615,"coverage":0.8090916265087671,"pack_s":0.08106699999999999,"conflict_hits":0}}},"tblastx-rna":{"trial":{"old":[762.8,764.63,770.18,764.95,759.23],"rebuilt":[764.22,762.5,755.59,760.33,769.8],"previous":[754.13,756.58,747.67,748.69,745.88],"scalar-opt":[487.22,479.04,478.64,485.6,479.1],"avx512-hit":[451.04,425.33,424.75,421.4,420.85],"score-unroll":[425.06,435.0,425.26,434.91,430.92],"translate":[430.29,423.44,421.84,421.46,426.21]},"verify":{"old":[756.16,756.49,756.98,755.26,756.09],"rebuilt":[756.06,754.79,755.14,756.45,756.04],"previous":[745.91,745.75,745.69,745.51,745.21],"auto":[421.05,419.68,425.99,441.09,422.89]},"eight":{"old":107.28,"rebuilt":107.47,"previous":105.74,"auto":66.08},"partitions":[],"output":{"sha256":"69d42ec9457bf51a0ffbe2a97073e91dfab99f1b7055e1245de02152aeb7ad9c","rows":280941,"no_hit":12,"same_source":250,"cross_source":238},"profiles":{"avx512-hit":{"blocks":4377060390,"jobs":1108692382,"lane_use":0.8610792310915546,"coverage":0.8172637718081014,"pack_s":0.040098,"conflict_hits":0},"translate":{"blocks":4377060390,"jobs":1108692382,"lane_use":0.8610792310915546,"coverage":0.8172637718081014,"pack_s":0.08911799999999999,"conflict_hits":0}}},"tblastx-mito":{"trial":{"old":[1910.69,1910.63,1911.29,1920.94,1910.02],"rebuilt":[1941.67,1925.49,1921.99,1923.22,1940.38],"previous":[1896.15,1895.67,1903.51,1903.54,1901.7],"scalar-opt":[1222.16,1226.33,1227.68,1228.5,1224.86],"avx512-hit":[1126.66,1130.26,1128.39,1136.52,1132.5],"score-unroll":[1142.89,1136.97,1134.38,1140.99,1143.85],"translate":[1130.02,1132.77,1123.64,1134.29,1128.57]},"verify":{"old":[1909.37,1910.57,1909.84,1907.5,1908.63],"rebuilt":[1913.08,1913.95,1916.23,1910.96,1911.04],"previous":[1892.86,1893.06,1894.25,1892.12,1893.52],"auto":[1133.94,1131.74,1130.4,1128.68,1133.17]},"eight":{"old":280.45,"rebuilt":286.95,"previous":295.69,"auto":178.79},"partitions":[],"output":{"sha256":"0d3251ff5f45196c8ed1401490d17b76ec59029ac3938e6f852eb74c47d4ccfb","rows":835095,"no_hit":8,"same_source":250,"cross_source":242},"profiles":{"avx512-hit":{"blocks":10488410745,"jobs":2339555218,"lane_use":0.8347974424579994,"coverage":0.771529363320662,"pack_s":0.040063,"conflict_hits":0},"translate":{"blocks":10488410745,"jobs":2339555218,"lane_use":0.8347974424579994,"coverage":0.771529363320662,"pack_s":0.089364,"conflict_hits":0}}}}}
+{"defaults":{"blastn":"adaptive","megablast":"original","blastx":"full","tblastn":"translate","tblastx":"translate"},"cases":{"blastn-rna":{"trial":{"old":[22.2,22.75,22.81,25.75,23.2],"rebuilt":[22.6,30.99,23.93,24.92,28.02],"previous":[22.97,23.66,30.47,30.47,26.82],"scalar-opt":[22.48,22.47,22.04,22.43,22.59],"word":[23.08,22.69,23.15,23.11,22.69],"avx512-hit":[22.63,23.43,23.21,22.65,23.12],"score-unroll":[22.16,21.44,22.06,22.12,22.14],"full":[18.49,18.98,19.31,18.39,18.46]},"verify":{"old":[22.76,22.73,22.98,23.02,23.02],"rebuilt":[23.2,23.17,23.33,23.39,23.49],"previous":[23.29,23.38,23.47,23.74,23.6],"auto":[18.89,18.79,19.16,19.34,19.38]},"eight":{"old":5.11,"rebuilt":5.19,"previous":5.23,"auto":4.65},"partitions":[],"output":{"sha256":"e3bdd9c254b38db44ee722797bc4ce10710cad3c2952cab290f09006c74ea7ae","rows":44163,"no_hit":6,"same_source":250,"cross_source":244},"profiles":{"scalar-opt":{"blocks":0,"jobs":16818966,"diag":0,"conflicts":0,"words":200254700,"pack_s":0.006739},"word":{"blocks":12465239,"jobs":16818966,"diag":0,"conflicts":0,"words":200254700,"pack_s":2e-06},"avx512-hit":{"blocks":12465239,"jobs":16818966,"diag":23625808,"conflicts":6762363,"words":200254700,"pack_s":2e-06},"score-unroll":{"blocks":12465239,"jobs":16818966,"diag":23625808,"conflicts":6762363,"words":200254700,"pack_s":0.006725},"full":{"blocks":12465239,"jobs":16818966,"diag":23625808,"conflicts":6762363,"words":200254700,"pack_s":0.006681},"paired-full":{"words":200254700,"blocks":12465239,"diag":23625808,"conflicts":6762363,"jobs":16818966,"pack_s":0.006735},"scalar-dp":{"words":200254700,"blocks":0,"diag":0,"conflicts":0,"jobs":16818966,"pack_s":0.006512}},"dispatch":"paired-full","ablation":{"old":[22.46,22.43,22.43,22.44,22.51],"rebuilt":[22.97,22.86,22.85,23.04,22.91],"previous":[23.05,23.1,23.25,23.0,22.99],"scalar-dp":[19.51,18.94,18.91,18.91,18.99],"paired-full":[18.49,18.96,18.43,18.4,18.43]}},"blastn-mito":{"trial":{"old":[145.86,144.77,146.41,189.98,148.45],"rebuilt":[152.0,150.12,156.11,172.75,150.19],"previous":[161.69,149.92,180.12,154.3,156.09],"scalar-opt":[144.78,147.17,149.03,145.09,145.07],"word":[160.44,161.26,154.66,151.83,152.14],"avx512-hit":[151.63,151.71,151.14,151.81,152.09],"score-unroll":[148.87,148.28,149.21,149.06,148.29],"full":[135.08,135.91,139.9,137.14,137.57]},"verify":{"old":[146.05,144.68,144.84,144.84,146.43],"rebuilt":[150.93,149.61,149.65,149.55,150.91],"previous":[150.92,150.0,149.96,149.56,151.11],"auto":[133.29,131.6,131.7,131.78,133.22]},"eight":{"old":27.43,"rebuilt":28.1,"previous":28.59,"auto":26.18},"partitions":[],"output":{"sha256":"b066e6ca78717fba255d43e1bb790ddd483bae1f00c89667196f7f2ab62e18ea","rows":128440,"no_hit":29,"same_source":247,"cross_source":224},"profiles":{"scalar-opt":{"blocks":0,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":0.005019},"word":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":1.1e-05},"avx512-hit":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":9.999999999999999e-06},"score-unroll":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":0.005009},"full":{"blocks":111242122,"jobs":63704790,"diag":0,"conflicts":0,"words":1780908816,"pack_s":0.0050019999999999995},"paired-full":{"words":1780908816,"blocks":111242122,"diag":0,"conflicts":0,"jobs":63704790,"pack_s":0.005011000000000001},"scalar-dp":{"words":1780908816,"blocks":0,"diag":0,"conflicts":0,"jobs":63704790,"pack_s":0.005005999999999999}},"dispatch":"scalar-dp","ablation":{"old":[144.88,144.94,145.13,145.08,147.57],"rebuilt":[149.66,150.25,149.93,153.47,149.64],"previous":[150.16,150.1,153.42,150.38,149.84],"scalar-dp":[136.7,132.17,132.17,132.49,132.34],"paired-full":[135.4,138.92,135.41,135.28,135.39]}},"megablast-rna":{"trial":{"old":[0.9,0.88,0.84,0.92,0.93],"rebuilt":[0.99,1.08,0.99,0.92,0.96],"previous":[1.21,0.85,0.96,0.97,0.95],"scalar-opt":[0.82,0.81,0.77,0.8,0.81],"word":[0.78,0.74,0.78,0.79,0.74],"avx512-hit":[0.79,0.78,0.79,0.77,0.78],"score-unroll":[0.8,0.79,0.79,0.79,0.75],"full":[0.79,0.78,0.79,0.8,0.79]},"verify":{"old":[0.82,0.8,0.82,0.82,0.81],"rebuilt":[0.83,0.82,0.83,0.82,0.83],"previous":[0.83,0.85,0.84,0.84,0.85],"auto":[0.83,0.81,0.82,0.84,0.83]},"eight":{"old":0.4,"rebuilt":0.41,"previous":0.41,"auto":0.4},"partitions":[],"output":{"sha256":"ca7a04f801c52c4e43d6dd566ddc393dde7d47e50285eec1d3af80c29b062745","rows":3537,"no_hit":250,"same_source":250,"cross_source":0},"profiles":{"scalar-opt":{"blocks":0,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":0.006643},"word":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":2e-06},"avx512-hit":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":4e-06},"score-unroll":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":0.006646},"full":{"blocks":1332378,"jobs":4415,"diag":0,"conflicts":0,"words":22311790,"pack_s":0.006868}}},"megablast-mito":{"trial":{"old":[8.61,8.44,8.76,10.28,9.99],"rebuilt":[9.17,12.17,12.12,10.42,10.41],"previous":[10.46,9.47,10.45,10.01,10.23],"scalar-opt":[8.54,8.57,8.46,8.54,8.51],"word":[8.44,8.38,8.56,8.51,8.38],"avx512-hit":[8.49,8.49,8.49,8.38,8.52],"score-unroll":[8.52,8.37,8.49,8.45,8.51],"full":[8.36,8.58,8.56,8.43,8.39]},"verify":{"old":[8.39,8.39,8.38,8.44,8.41],"rebuilt":[8.46,8.49,8.48,8.5,8.46],"previous":[8.51,8.52,8.52,8.55,8.51],"auto":[8.4,8.46,8.46,8.49,8.39]},"eight":{"old":3.89,"rebuilt":3.92,"previous":3.91,"auto":3.83},"partitions":[],"output":{"sha256":"d229666485a072383da97f8030ea5e2af738402849dce99491062b80c41a6e3b","rows":42299,"no_hit":255,"same_source":244,"cross_source":1},"profiles":{"scalar-opt":{"blocks":0,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":0.0067729999999999995},"word":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":3e-06},"avx512-hit":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":2e-06},"score-unroll":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":0.006641},"full":{"blocks":4105976,"jobs":137121,"diag":0,"conflicts":0,"words":65973436,"pack_s":0.006635}}},"blastx-sprot":{"trial":{"old":[564.8,547.02,543.79,543.63,545.82],"rebuilt":[548.43,548.72,545.37,545.79,549.09],"previous":[540.47,537.6,534.21,536.77,534.58],"scalar-opt":[366.45,367.16,367.4,366.58,366.26],"avx512-hit":[335.8,335.29,334.18,334.55,332.07],"score-unroll":[335.71,334.93,332.83,335.5,335.39],"full":[325.51,329.32,327.69,325.43,325.7]},"verify":{"old":[542.58,541.82,542.33,542.08,542.54],"rebuilt":[545.54,544.78,544.84,545.11,544.89],"previous":[534.84,533.87,533.19,533.11,533.59],"auto":[326.48,326.66,326.08,328.98,325.27]},"eight":{"old":78.95,"rebuilt":79.57,"previous":78.1,"auto":50.6},"partitions":[],"output":{"sha256":"4ec998853908a6f7b1905932c70ef56d5d6b1074f70ce745fad2c6914895415a","rows":85001,"no_hit":50,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":3057198878,"jobs":865878101,"lane_use":0.8692125371889201,"coverage":0.8628565650119485,"pack_s":0.05696800000000001,"conflict_hits":0},"full":{"blocks":3057198878,"jobs":865878101,"lane_use":0.8692125371889201,"coverage":0.8628565650119485,"pack_s":0.133321,"conflict_hits":0}},"word":{"samples":{"old":[544.05,544.52,542.57,543.77,543.32],"rebuilt":[544.32,545.28,545.09,544.66,546.02],"current":[322.87,337.53,327.25,326.57,327.06],"scalar":[373.75,373.68,376.75,372.95,376.41],"word":[364.48,365.25,367.14,364.09,367.25],"hit":[342.86,344.45,346.26,345.43,346.94],"word-hit":[330.47,330.09,332.54,330.52,333.49]},"eight":{"old":79.75,"rebuilt":95.49,"current":50.98,"scalar":68.38,"word":56.75,"hit":63.35,"word-hit":51.97},"profiles":{"scalar":{"jobs":865878101,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":865878101,"word_lane_use":0.9797231397150196,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":865878101,"word_lane_use":null,"hit_lane_use":0.8692125371889201,"hit_coverage":0.8628565650119485,"word_coverage":0.0},"word-hit":{"jobs":865878101,"word_lane_use":0.9797231397150196,"hit_lane_use":0.8692125371889201,"hit_coverage":0.8628565650119485,"word_coverage":1.0}}},"extension":{"samples":{"old":[542.81,543.4,543.03,542.66,542.48],"rebuilt":[544.27,545.05,544.58,544.21,545.32],"current":[327.0,323.36,322.58,326.28,326.5],"fixed32":[463.7,462.59,462.41,463.65,463.1],"refill32":[420.85,422.76,421.59,421.51,422.86],"predict32":[363.73,362.67,362.49,366.04,365.54],"cross32":[381.1,394.85,376.75,385.26,381.91]},"eight":{"old":79.23,"rebuilt":95.02,"current":50.03,"fixed32":81.5,"refill32":62.29,"predict32":55.1,"cross32":59.64},"profiles":{"fixed32":{"jobs":865878101,"lane_use":0.42752096872765866,"job_coverage":0.7662878553386581,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":865878101,"lane_use":0.6849216445263485,"job_coverage":0.7662878553386581,"refill_share":0.044549493479548785,"mixed_fraction":0.0},"predict32":{"jobs":865878101,"lane_use":0.4166891862364696,"job_coverage":0.11422877641295145,"refill_share":0.006789720812186951,"mixed_fraction":0.0},"cross32":{"jobs":865878101,"lane_use":0.7013736011474413,"job_coverage":0.126196306239647,"refill_share":0.027382614117915455,"mixed_fraction":0.967445976883098}}}},"blastx-nr148":{"trial":{"old":[567.19,568.17,565.9,566.03,563.58],"rebuilt":[567.85,564.46,564.1,565.95,564.0],"previous":[554.7,558.65,558.41,557.24,556.18],"scalar-opt":[373.28,370.99,370.49,370.85,370.34],"avx512-hit":[323.94,325.0,324.8,326.97,327.17],"score-unroll":[334.68,334.99,334.42,328.2,331.9],"full":[324.02,327.91,332.18,321.67,326.47]},"verify":{"old":[563.24,563.0,563.98,562.98,563.41],"rebuilt":[562.79,563.18,562.91,562.42,562.78],"previous":[553.08,552.74,553.13,553.18,553.6],"auto":[324.63,322.6,323.48,324.0,321.22]},"eight":{"old":74.98,"rebuilt":75.47,"previous":74.24,"auto":45.56},"partitions":[],"output":{"sha256":"b0fe07b61715b029d2b139594fbb9a724187ca545912c274131638c9a646efe0","rows":49999,"no_hit":42,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":3036502881,"jobs":859487187,"lane_use":0.8706402151113256,"coverage":0.86304219915809,"pack_s":0.056736,"conflict_hits":0},"full":{"blocks":3036502881,"jobs":859487187,"lane_use":0.8706402151113256,"coverage":0.86304219915809,"pack_s":0.13302199999999997,"conflict_hits":0}},"word":{"samples":{"old":[562.91,563.11,563.05,563.63,564.23],"rebuilt":[562.75,564.02,563.09,563.97,563.13],"current":[323.25,323.33,325.02,322.28,322.08],"scalar":[384.17,383.64,385.67,385.46,383.19],"word":[381.4,382.54,384.7,383.53,381.38],"hit":[348.32,347.85,347.84,348.37,345.53],"word-hit":[330.92,345.14,334.56,332.52,330.22]},"eight":{"old":76.1,"rebuilt":93.19,"current":46.29,"scalar":53.57,"word":65.35,"hit":49.22,"word-hit":57.05},"profiles":{"scalar":{"jobs":859487187,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":859487187,"word_lane_use":0.9803479737895716,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":859487187,"word_lane_use":null,"hit_lane_use":0.8706402151113256,"hit_coverage":0.86304219915809,"word_coverage":0.0},"word-hit":{"jobs":859487187,"word_lane_use":0.9803479737895716,"hit_lane_use":0.8706402151113256,"hit_coverage":0.86304219915809,"word_coverage":1.0}}},"extension":{"samples":{"old":[564.09,563.08,562.8,563.41,563.35],"rebuilt":[563.95,563.35,563.08,563.49,564.96],"current":[322.7,336.88,325.47,326.73,321.29],"fixed32":[456.27,457.88,456.68,456.78,456.01],"refill32":[415.67,414.85,415.52,416.13,414.31],"predict32":[362.09,361.77,361.32,363.78,360.13],"cross32":[388.59,388.08,388.37,388.96,383.6]},"eight":{"old":75.3,"rebuilt":93.44,"current":46.92,"fixed32":64.4,"refill32":70.07,"predict32":51.34,"cross32":62.21},"profiles":{"fixed32":{"jobs":859487187,"lane_use":0.42839540377642005,"job_coverage":0.7647708016384891,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":859487187,"lane_use":0.6875622345165866,"job_coverage":0.7647708016384891,"refill_share":0.04467267906003241,"mixed_fraction":0.0},"predict32":{"jobs":859487187,"lane_use":0.4227153345936403,"job_coverage":0.11306627774079894,"refill_share":0.006883000225700248,"mixed_fraction":0.0},"cross32":{"jobs":859487187,"lane_use":0.698505125567193,"job_coverage":0.12106512647756318,"refill_share":0.028756649764831096,"mixed_fraction":0.8870429610530423}}}},"blastx-nr012":{"trial":{"old":[581.59,580.43,581.21,581.15,582.12],"rebuilt":[581.32,581.48,580.93,581.38,584.05],"previous":[572.39,571.83,571.8,571.73,571.74],"scalar-opt":[382.75,387.95,383.19,387.4,386.99],"avx512-hit":[338.56,357.27,340.38,337.95,334.7],"score-unroll":[345.41,346.01,345.83,337.91,344.97],"full":[333.31,332.39,341.28,339.8,340.93]},"verify":{"old":[581.57,580.55,580.34,580.16,580.79],"rebuilt":[580.43,580.1,581.42,579.95,581.04],"previous":[571.18,570.66,571.81,570.37,570.46],"auto":[331.65,331.7,331.47,334.31,334.87]},"eight":{"old":77.3,"rebuilt":77.82,"previous":76.43,"auto":46.37},"partitions":[],"output":{"sha256":"ca23db03f756522fd1a5dee1a6827ce237df2904ed3869e3e8ef74025d024d6a","rows":51060,"no_hit":47,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":3136090855,"jobs":887678111,"lane_use":0.8706135891748583,"coverage":0.863017632239508,"pack_s":0.05674900000000001,"conflict_hits":0},"full":{"blocks":3136090855,"jobs":887678111,"lane_use":0.8706135891748583,"coverage":0.863017632239508,"pack_s":0.13316099999999997,"conflict_hits":0}},"word":{"samples":{"old":[582.67,581.62,582.04,580.93,581.8],"rebuilt":[580.56,581.01,580.55,581.23,580.18],"current":[346.5,341.74,350.96,333.87,350.57],"scalar":[404.19,404.64,397.66,396.87,398.5],"word":[401.09,401.48,395.83,396.06,395.62],"hit":[366.94,377.26,360.41,359.14,359.93],"word-hit":[350.32,349.24,344.52,342.17,342.24]},"eight":{"old":78.3,"rebuilt":96.16,"current":47.72,"scalar":55.0,"word":67.24,"hit":50.8,"word-hit":58.79},"profiles":{"scalar":{"jobs":887678111,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":887678111,"word_lane_use":0.9803778019909373,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":887678111,"word_lane_use":null,"hit_lane_use":0.8706135891748583,"hit_coverage":0.863017632239508,"word_coverage":0.0},"word-hit":{"jobs":887678111,"word_lane_use":0.9803778019909373,"hit_lane_use":0.8706135891748583,"hit_coverage":0.863017632239508,"word_coverage":1.0}}},"extension":{"samples":{"old":[581.28,582.46,582.21,582.4,582.8],"rebuilt":[581.97,582.79,580.44,582.01,582.05],"current":[347.27,341.75,336.15,333.18,335.56],"fixed32":[478.24,481.53,472.33,470.47,470.77],"refill32":[437.19,438.82,430.98,429.32,431.31],"predict32":[382.1,385.72,377.53,374.96,375.23],"cross32":[422.38,415.27,407.41,399.26,403.01]},"eight":{"old":79.25,"rebuilt":79.39,"current":57.56,"fixed32":65.63,"refill32":72.09,"predict32":53.42,"cross32":69.02},"profiles":{"fixed32":{"jobs":887678111,"lane_use":0.42836282137692766,"job_coverage":0.7647239540865506,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":887678111,"lane_use":0.6875839490465611,"job_coverage":0.7647239540865506,"refill_share":0.044796127851664896,"mixed_fraction":0.0},"predict32":{"jobs":887678111,"lane_use":0.4227928528241408,"job_coverage":0.11303368952847818,"refill_share":0.007038086952555042,"mixed_fraction":0.0},"cross32":{"jobs":887678111,"lane_use":0.6986511460537953,"job_coverage":0.1210308935960684,"refill_share":0.028759351481772215,"mixed_fraction":0.886533541574323}}}},"tblastn-rna":{"trial":{"old":[1094.39,1128.11,1089.24,1094.54,1112.15],"rebuilt":[1095.7,1096.27,1093.89,1100.58,1114.86],"previous":[1079.52,1075.38,1072.6,1088.16,1089.14],"scalar-opt":[832.19,833.0,822.97,821.37,821.61],"avx512-hit":[784.54,777.56,810.81,778.4,778.55],"score-unroll":[791.28,781.21,793.24,783.15,780.89],"full":[725.86,718.06,727.75,729.33,715.95],"translate":[717.58,719.51,711.28,724.06,722.99]},"verify":{"old":[1084.9,1085.66,1087.4,1084.63,1085.44],"rebuilt":[1091.23,1091.11,1089.92,1089.63,1089.88],"previous":[1071.0,1071.02,1071.37,1070.84,1071.02],"auto":[709.98,708.23,708.92,707.34,706.86]},"eight":{"old":155.85,"rebuilt":156.93,"previous":153.09,"auto":103.69},"partitions":[38,44,42,38,32,37,38,30,28,43,30,42,35,23],"output":{"sha256":"c8e34fe71cc03f3d8d93ad98b82d47661d1842e8f2b6e5be2ac56c1d0ebb192c","rows":156714,"no_hit":2,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":4302181862,"jobs":1183644883,"lane_use":0.8500084829747255,"coverage":0.8409440071356132,"pack_s":0.035825,"conflict_hits":0},"translate":{"blocks":4302181862,"jobs":1183644883,"lane_use":0.8500084829747255,"coverage":0.8409440071356132,"pack_s":0.08154,"conflict_hits":0}},"word":{"samples":{"old":[1088.0,1085.67,1088.09,1088.03,1087.57],"rebuilt":[1091.98,1090.82,1091.73,1092.51,1092.11],"current":[709.78,709.86,730.62,724.24,747.84],"scalar":[782.51,783.08,796.44,800.63,797.53],"word":[775.48,776.36,791.45,790.85,788.44],"hit":[756.59,758.62,773.47,772.87,776.26],"word-hit":[737.66,730.18,740.47,739.47,739.95]},"eight":{"old":155.77,"rebuilt":159.66,"current":105.32,"scalar":127.99,"word":113.2,"hit":110.47,"word-hit":122.41},"profiles":{"scalar":{"jobs":1183644883,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":1183644883,"word_lane_use":0.9927696596886798,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":1183644883,"word_lane_use":null,"hit_lane_use":0.8500084829747255,"hit_coverage":0.8409440071356132,"word_coverage":0.0},"word-hit":{"jobs":1183644883,"word_lane_use":0.9927696596886798,"hit_lane_use":0.8500084829747255,"hit_coverage":0.8409440071356132,"word_coverage":1.0}}},"extension":{"samples":{"old":[1086.35,1087.82,1087.24,1086.07,1088.94],"rebuilt":[1091.65,1092.61,1090.75,1092.58,1091.94],"current":[713.07,729.34,737.71,727.19,727.89],"fixed32":[918.71,924.5,906.97,927.85,926.26],"refill32":[861.56,862.12,843.89,873.58,860.2],"predict32":[763.67,782.32,762.71,780.56,775.87],"cross32":[806.59,824.62,814.43,821.15,825.91]},"eight":{"old":168.63,"rebuilt":157.79,"current":103.89,"fixed32":132.53,"refill32":128.5,"predict32":121.9,"cross32":120.26},"profiles":{"fixed32":{"jobs":1183644883,"lane_use":0.42119991598006984,"job_coverage":0.7656355770348057,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":1183644883,"lane_use":0.7077997018003529,"job_coverage":0.7656355770348057,"refill_share":0.04923480131381107,"mixed_fraction":0.0},"predict32":{"jobs":1183644883,"lane_use":0.41986601570916,"job_coverage":0.08896116099713668,"refill_share":0.007384584077796774,"mixed_fraction":0.0},"cross32":{"jobs":1183644883,"lane_use":0.5748230683873067,"job_coverage":0.10116739042245325,"refill_share":0.021235634337218492,"mixed_fraction":0.9224226136798587}}}},"tblastn-mito":{"trial":{"old":[1789.87,1791.09,1790.23,1780.88,1784.39],"rebuilt":[1772.08,1772.72,1768.49,1776.3,1772.65],"previous":[1744.32,1739.73,1743.33,1747.04,1747.51],"scalar-opt":[1173.53,1181.8,1172.35,1172.92,1171.51],"avx512-hit":[1118.62,1115.39,1112.27,1108.59,1110.18],"score-unroll":[1128.7,1127.08,1130.08,1129.96,1132.78],"full":[1120.21,1122.18,1126.28,1131.8,1130.85],"translate":[1118.71,1133.72,1110.58,1106.04,1124.36]},"verify":{"old":[1778.74,1779.11,1779.7,1776.69,1780.71],"rebuilt":[1761.11,1762.35,1760.49,1761.17,1763.29],"previous":[1730.52,1733.1,1730.85,1730.31,1731.81],"auto":[1119.82,1104.09,1111.33,1100.1,1123.71]},"eight":{"old":228.27,"rebuilt":226.09,"previous":222.47,"auto":141.31},"partitions":[],"output":{"sha256":"0f3e54b23773748392a8a2a8f40c7e96842d41bb42db3b3cdca144b32a672b83","rows":3265,"no_hit":275,"same_source":null,"cross_source":null},"profiles":{"avx512-hit":{"blocks":10058801956,"jobs":2345499791,"lane_use":0.8239192443595615,"coverage":0.8090916265087671,"pack_s":0.035385999999999994,"conflict_hits":0},"translate":{"blocks":10058801956,"jobs":2345499791,"lane_use":0.8239192443595615,"coverage":0.8090916265087671,"pack_s":0.08106699999999999,"conflict_hits":0}},"word":{"samples":{"old":[1786.63,1788.69,1783.98,1784.0,1785.7],"rebuilt":[1765.42,1766.85,1765.86,1765.39,1767.59],"current":[1107.86,1108.0,1108.69,1107.3,1125.72],"scalar":[1243.57,1238.88,1239.71,1235.34,1236.93],"word":[1219.51,1218.81,1216.99,1217.33,1214.78],"hit":[1250.25,1244.96,1248.34,1243.46,1246.1],"word-hit":[1164.07,1243.74,1156.93,1151.66,1149.07]},"eight":{"old":260.48,"rebuilt":226.32,"current":143.12,"scalar":181.82,"word":156.37,"hit":182.84,"word-hit":148.66},"profiles":{"scalar":{"jobs":2345499791,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":2345499791,"word_lane_use":0.9993180157043123,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":2345499791,"word_lane_use":null,"hit_lane_use":0.8239192443595615,"hit_coverage":0.8090916265087671,"word_coverage":0.0},"word-hit":{"jobs":2345499791,"word_lane_use":0.9993180157043123,"hit_lane_use":0.8239192443595615,"hit_coverage":0.8090916265087671,"word_coverage":1.0}}},"extension":{"samples":{"old":[1790.04,1792.55,1788.91,1785.84,1789.35],"rebuilt":[1770.33,1769.34,1768.49,1769.96,1768.24],"current":[1106.94,1109.11,1104.08,1106.31,1106.69],"fixed32":[1491.23,1485.0,1484.64,1487.45,1494.04],"refill32":[1355.62,1357.37,1357.55,1357.52,1356.05],"predict32":[1191.58,1197.37,1204.83,1198.18,1191.2],"cross32":[1262.13,1277.67,1261.16,1289.26,1249.0]},"eight":{"old":253.54,"rebuilt":234.86,"current":143.08,"fixed32":217.06,"refill32":175.16,"predict32":175.37,"cross32":163.88},"profiles":{"fixed32":{"jobs":2345499791,"lane_use":0.41903479481844363,"job_coverage":0.7777576514821356,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":2345499791,"lane_use":0.7299963995596127,"job_coverage":0.7777576514821356,"refill_share":0.05159660823521604,"mixed_fraction":0.0},"predict32":{"jobs":2345499791,"lane_use":0.5820071137003492,"job_coverage":0.07346522078628487,"refill_share":0.018883106415664163,"mixed_fraction":0.0},"cross32":{"jobs":2345499791,"lane_use":0.6487201775198417,"job_coverage":0.08832926559830165,"refill_share":0.025458797666487003,"mixed_fraction":0.5869693680542739}}}},"tblastx-rna":{"trial":{"old":[762.8,764.63,770.18,764.95,759.23],"rebuilt":[764.22,762.5,755.59,760.33,769.8],"previous":[754.13,756.58,747.67,748.69,745.88],"scalar-opt":[487.22,479.04,478.64,485.6,479.1],"avx512-hit":[451.04,425.33,424.75,421.4,420.85],"score-unroll":[425.06,435.0,425.26,434.91,430.92],"translate":[430.29,423.44,421.84,421.46,426.21]},"verify":{"old":[756.16,756.49,756.98,755.26,756.09],"rebuilt":[756.06,754.79,755.14,756.45,756.04],"previous":[745.91,745.75,745.69,745.51,745.21],"auto":[421.05,419.68,425.99,441.09,422.89]},"eight":{"old":107.28,"rebuilt":107.47,"previous":105.74,"auto":66.08},"partitions":[],"output":{"sha256":"69d42ec9457bf51a0ffbe2a97073e91dfab99f1b7055e1245de02152aeb7ad9c","rows":280941,"no_hit":12,"same_source":250,"cross_source":238},"profiles":{"avx512-hit":{"blocks":4377060390,"jobs":1108692382,"lane_use":0.8610792310915546,"coverage":0.8172637718081014,"pack_s":0.040098,"conflict_hits":0},"translate":{"blocks":4377060390,"jobs":1108692382,"lane_use":0.8610792310915546,"coverage":0.8172637718081014,"pack_s":0.08911799999999999,"conflict_hits":0}},"word":{"samples":{"old":[756.12,756.16,756.77,755.88,756.33],"rebuilt":[757.33,755.22,756.4,755.97,753.92],"current":[430.86,426.88,420.78,418.8,435.82],"scalar":[530.79,511.33,502.84,504.11,509.89],"word":[536.25,514.17,498.77,497.89,503.77],"hit":[480.22,475.84,469.82,471.86,474.61],"word-hit":[458.3,448.91,439.47,437.95,444.65]},"eight":{"old":108.2,"rebuilt":123.16,"current":74.44,"scalar":76.92,"word":85.82,"hit":72.92,"word-hit":77.07},"profiles":{"scalar":{"jobs":1108692382,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":1108692382,"word_lane_use":0.9927696596886798,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":1108692382,"word_lane_use":null,"hit_lane_use":0.8610792310915546,"hit_coverage":0.8172637718081014,"word_coverage":0.0},"word-hit":{"jobs":1108692382,"word_lane_use":0.9927696596886798,"hit_lane_use":0.8610792310915546,"hit_coverage":0.8172637718081014,"word_coverage":1.0}}},"extension":{"samples":{"old":[755.76,756.65,756.39,755.56,756.25],"rebuilt":[757.8,755.49,755.53,755.0,756.03],"current":[432.61,437.64,422.21,421.51,453.96],"fixed32":[597.71,618.95,583.28,625.89,592.24],"refill32":[546.82,546.23,536.38,537.5,542.95],"predict32":[480.23,477.22,467.12,465.74,474.46],"cross32":[522.26,518.8,514.31,508.35,526.42]},"eight":{"old":123.27,"rebuilt":118.22,"current":74.41,"fixed32":88.6,"refill32":91.08,"predict32":73.89,"cross32":80.44},"profiles":{"fixed32":{"jobs":1108692382,"lane_use":0.4336962330729611,"job_coverage":0.7405903795594042,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":1108692382,"lane_use":0.7035614717146736,"job_coverage":0.7405903795594042,"refill_share":0.0484165547477338,"mixed_fraction":0.0},"predict32":{"jobs":1108692382,"lane_use":0.42819425181510884,"job_coverage":0.09651311467205517,"refill_share":0.008017620552611352,"mixed_fraction":0.0},"cross32":{"jobs":1108692382,"lane_use":0.5987060797567992,"job_coverage":0.11047378424216502,"refill_share":0.024398288666223594,"mixed_fraction":0.929171144795952}}}},"tblastx-mito":{"trial":{"old":[1910.69,1910.63,1911.29,1920.94,1910.02],"rebuilt":[1941.67,1925.49,1921.99,1923.22,1940.38],"previous":[1896.15,1895.67,1903.51,1903.54,1901.7],"scalar-opt":[1222.16,1226.33,1227.68,1228.5,1224.86],"avx512-hit":[1126.66,1130.26,1128.39,1136.52,1132.5],"score-unroll":[1142.89,1136.97,1134.38,1140.99,1143.85],"translate":[1130.02,1132.77,1123.64,1134.29,1128.57]},"verify":{"old":[1909.37,1910.57,1909.84,1907.5,1908.63],"rebuilt":[1913.08,1913.95,1916.23,1910.96,1911.04],"previous":[1892.86,1893.06,1894.25,1892.12,1893.52],"auto":[1133.94,1131.74,1130.4,1128.68,1133.17]},"eight":{"old":280.45,"rebuilt":286.95,"previous":295.69,"auto":178.79},"partitions":[],"output":{"sha256":"0d3251ff5f45196c8ed1401490d17b76ec59029ac3938e6f852eb74c47d4ccfb","rows":835095,"no_hit":8,"same_source":250,"cross_source":242},"profiles":{"avx512-hit":{"blocks":10488410745,"jobs":2339555218,"lane_use":0.8347974424579994,"coverage":0.771529363320662,"pack_s":0.040063,"conflict_hits":0},"translate":{"blocks":10488410745,"jobs":2339555218,"lane_use":0.8347974424579994,"coverage":0.771529363320662,"pack_s":0.089364,"conflict_hits":0}},"word":{"samples":{"old":[1911.67,1912.93,1911.76,1911.82,1909.82],"rebuilt":[1918.68,1915.78,1916.31,1916.07,1918.35],"current":[1137.72,1138.57,1188.46,1145.19,1133.97],"scalar":[1296.41,1296.82,1298.29,1297.48,1287.92],"word":[1279.34,1277.81,1278.12,1280.58,1272.69],"hit":[1282.2,1279.41,1280.59,1281.78,1272.54],"word-hit":[1196.11,1189.7,1198.52,1191.55,1192.06]},"eight":{"old":310.87,"rebuilt":279.68,"current":199.04,"scalar":221.74,"word":196.05,"hit":219.85,"word-hit":185.88},"profiles":{"scalar":{"jobs":2339555218,"word_lane_use":null,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":0.0},"word":{"jobs":2339555218,"word_lane_use":0.9993180157043123,"hit_lane_use":null,"hit_coverage":0.0,"word_coverage":1.0},"hit":{"jobs":2339555218,"word_lane_use":null,"hit_lane_use":0.8347974424579994,"hit_coverage":0.771529363320662,"word_coverage":0.0},"word-hit":{"jobs":2339555218,"word_lane_use":0.9993180157043123,"hit_lane_use":0.8347974424579994,"hit_coverage":0.771529363320662,"word_coverage":1.0}}},"extension":{"samples":{"old":[1916.49,1914.97,1915.62,1915.39,1915.69],"rebuilt":[1925.08,1922.38,1920.23,1920.5,1922.86],"current":[1154.58,1159.05,1157.78,1155.58,1138.08],"fixed32":[1490.27,1497.03,1492.97,1494.91,1462.59],"refill32":[1389.07,1383.96,1387.89,1390.11,1362.49],"predict32":[1264.88,1249.62,1263.12,1259.56,1229.1],"cross32":[1330.96,1327.94,1329.35,1324.37,1302.45]},"eight":{"old":299.9,"rebuilt":279.37,"current":199.17,"fixed32":247.58,"refill32":209.82,"predict32":213.54,"cross32":202.27},"profiles":{"fixed32":{"jobs":2339555218,"lane_use":0.4341613822369034,"job_coverage":0.756883109394514,"refill_share":null,"mixed_fraction":0.0},"refill32":{"jobs":2339555218,"lane_use":0.7302339864463492,"job_coverage":0.756883109394514,"refill_share":0.05180642168977576,"mixed_fraction":0.0},"predict32":{"jobs":2339555218,"lane_use":0.44758941683839515,"job_coverage":0.09047412703554321,"refill_share":0.01249624162580071,"mixed_fraction":0.0},"cross32":{"jobs":2339555218,"lane_use":0.4941303760168492,"job_coverage":0.10230340799761367,"refill_share":0.01774089459345364,"mixed_fraction":0.6280888693486515}}}}},"history":{"blastp-sprot":{"verify":{"title":"默认复核 · score-unroll","threads":1,"samples":{"previous-x86":[545.53,546.0,544.05,536.08,544.77],"scan-avx512":[536.43,526.18,550.2,526.28,538.65],"auto":[517.52,507.87,517.78,505.46,518.8],"old":[805.94,804.21,811.17,806.65,805.58],"rebuilt":[809.72,808.94,809.26,810.7,810.48]},"ref":"scan-avx512","note":"官方和重编时间取自下方三库选型组。旧 Hit 和默认版在同一次复核中计时。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-verify.tsv"},"selection":{"title":"三库选型 · score-unroll","threads":1,"samples":{"previous-x86":[534.05,537.59,540.06,542.87,533.8],"auto":[538.8,536.52,545.0,545.91,538.39],"scan-avx512-score-unroll":[513.57,515.48,519.61,519.58,513.75],"old":[805.94,804.21,811.17,806.65,805.58],"rebuilt":[809.72,808.94,809.26,810.7,810.48]},"ref":"auto","note":"此处 auto 是切换前的 Hit-Level。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-selection.tsv"},"verify-8t":{"title":"默认复核 · score-unroll","threads":8,"samples":{"previous-x86":[74.84],"scan-avx512":[73.99],"auto":[71.69],"old":[110.78],"rebuilt":[111.39]},"ref":"scan-avx512","note":"官方和重编时间取自下方三库选型组。旧 Hit 和默认版在同一次复核中计时。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-verify.tsv"},"selection-8t":{"title":"三库选型 · score-unroll","threads":8,"samples":{"previous-x86":[74.98],"auto":[88.91],"scan-avx512-score-unroll":[72.5],"old":[110.78],"rebuilt":[111.39]},"ref":"auto","note":"此处 auto 是切换前的 Hit-Level。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-selection.tsv"},"score":{"title":"评分访存与循环展开","threads":1,"samples":{"old":[805.94,804.21,811.17,806.65,805.58],"rebuilt":[809.72,808.94,809.26,810.7,810.48],"previous-x86":[534.05,537.59,540.06,542.87,533.8],"auto":[538.8,536.52,545.0,545.91,538.39],"scan-avx512-cross-sparse":[589.53,590.31,596.91,597.81,589.65],"scan-avx512-score-direct":[539.84,539.89,546.1,547.27,536.55],"scan-avx512-score-short":[538.15,538.1,544.49,544.99,540.3],"scan-avx512-score-row":[537.62,536.96,544.02,543.93,538.48],"scan-avx512-score-tag":[518.35,518.54,525.66,524.77,519.07],"scan-avx512-score-tagrow":[517.32,515.98,523.3,523.64,515.24],"scan-avx512-score-seed":[515.56,516.65,521.63,521.25,517.38],"scan-avx512-score-unroll":[513.57,515.48,519.61,519.58,513.75],"scan-avx512-score-cross":[554.62,553.4,561.89,561.62,555.3]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/score-timings.tsv"},"score-8t":{"title":"评分访存与循环展开","threads":8,"samples":{"old":[110.78],"rebuilt":[111.39],"previous-x86":[74.98],"auto":[88.91],"scan-avx512-cross-sparse":[82.08],"scan-avx512-score-direct":[75.49],"scan-avx512-score-short":[88.77],"scan-avx512-score-row":[75.33],"scan-avx512-score-tag":[72.91],"scan-avx512-score-tagrow":[85.9],"scan-avx512-score-seed":[72.75],"scan-avx512-score-unroll":[72.5],"scan-avx512-score-cross":[81.6]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/score-timings.tsv"},"paired":{"title":"跨序列版本配对复测","threads":1,"samples":{"previous-cross":[569.47,568.82,569.73,568.02,568.2],"scan-avx512-score-cross":[555.49,557.2,555.51,555.76,554.22]},"ref":"previous-cross","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/score-archive.tsv"},"matched-8t":{"title":"即时评分同核复测","threads":8,"samples":{"auto":[75.55],"previous-x86":[74.6],"scan-avx512-score-unroll":[72.16]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/score-matched8.tsv"},"cross":{"title":"跨 Subject 调度","threads":1,"samples":{"old":[802.9,806.81,802.75,806.11,807.21],"rebuilt":[808.89,808.74,808.8,808.65,808.23],"previous-x86":[542.2,541.42,540.63,533.25,535.93],"auto":[543.05,542.06,541.39,535.16,553.56],"scan-avx512-predict-adaptive":[582.85,577.66,576.71,571.71,571.7],"scan-avx512-predict-sparse":[565.64,565.57,566.11,559.62,558.3],"scan-avx512-cross-serial":[584.86,585.68,585.7,577.58,577.77],"scan-avx512-cross-refill":[604.78,605.01,604.84,597.86,596.62],"scan-avx512-cross-adaptive":[593.11,594.24,592.68,589.11,587.52],"scan-avx512-cross-sparse":[576.24,580.13,577.08,570.71,570.15],"scan-avx512-cross-wide":[587.68,586.53,588.45,577.35,579.03]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/cross-timings.tsv"},"cross-8t":{"title":"跨 Subject 调度","threads":8,"samples":{"old":[110.83],"rebuilt":[111.48],"previous-x86":[75.01],"auto":[74.67],"scan-avx512-predict-adaptive":[79.27],"scan-avx512-predict-sparse":[77.67],"scan-avx512-cross-serial":[80.5],"scan-avx512-cross-refill":[82.88],"scan-avx512-cross-adaptive":[81.13],"scan-avx512-cross-sparse":[79.0],"scan-avx512-cross-wide":[80.04]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/cross-timings.tsv"},"predict":{"title":"命中间距与种子预测","threads":1,"samples":{"old":[805.01,802.99,803.28,805.93,803.83],"rebuilt":[808.93,809.07,809.21,809.43,809.73],"previous-x86":[547.98,550.02,547.85,536.93,536.4],"auto":[549.61,552.19,550.95,540.23,539.42],"scan-avx512-probe-adaptive":[593.53,594.51,593.03,582.62,581.21],"scan-avx512-predict-scalar":[572.39,571.85,572.65,559.92,562.23],"scan-avx512-predict-gap":[587.15,592.07,589.77,579.71,581.22],"scan-avx512-predict-score":[587.05,588.79,587.11,575.69,577.85],"scan-avx512-predict-refill":[607.82,607.25,609.26,597.79,601.17],"scan-avx512-predict-adaptive":[588.69,589.6,587.74,578.55,577.18],"scan-avx512-predict-sparse":[576.82,574.42,573.7,564.69,566.67]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-timings.tsv"},"predict-8t":{"title":"命中间距与种子预测","threads":8,"samples":{"old":[114.28],"rebuilt":[111.15],"previous-x86":[74.96],"auto":[75.13],"scan-avx512-probe-adaptive":[80.54],"scan-avx512-predict-scalar":[77.66],"scan-avx512-predict-gap":[79.96],"scan-avx512-predict-score":[79.8],"scan-avx512-predict-refill":[82.53],"scan-avx512-predict-adaptive":[79.95],"scan-avx512-predict-sparse":[78.31]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-timings.tsv"},"probe":{"title":"预延伸与分桶","threads":1,"samples":{"old":[806.48,805.85,807.0,804.78,805.62],"rebuilt":[808.42,808.47,808.74,809.67,808.93],"previous-x86":[547.72,548.92,548.73,536.33,539.55],"auto":[552.5,553.76,551.07,539.82,540.87],"scan-avx512-mixed16":[652.39,651.52,652.61,639.94,643.03],"scan-avx512-probe-scalar":[567.49,569.07,565.83,553.93,553.99],"scan-avx512-probe-fixed":[604.34,602.69,603.04,591.06,592.54],"scan-avx512-probe-refill":[598.55,597.76,597.0,584.35,585.04],"scan-avx512-probe-margin":[593.97,595.02,594.46,581.48,582.18],"scan-avx512-probe-rank":[599.45,600.19,596.69,585.39,586.44],"scan-avx512-probe-adaptive":[583.71,583.79,586.99,573.64,572.71]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-timings.tsv"},"probe-8t":{"title":"预延伸与分桶","threads":8,"samples":{"old":[116.51],"rebuilt":[111.34],"previous-x86":[74.86],"auto":[75.3],"scan-avx512-mixed16":[88.16],"scan-avx512-probe-scalar":[91.35],"scan-avx512-probe-fixed":[81.8],"scan-avx512-probe-refill":[80.96],"scan-avx512-probe-margin":[81.99],"scan-avx512-probe-rank":[81.06],"scan-avx512-probe-adaptive":[79.27]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-timings.tsv"},"extension":{"title":"多候选并行延伸","threads":1,"samples":{"old":[807.15,804.47,806.39,807.34,804.82],"rebuilt":[809.15,810.08,810.11,810.15,810.0],"previous-x86":[543.22,542.45,557.01,532.95,534.16],"auto":[550.29,550.27,549.73,541.09,543.57],"scan-avx512-queue":[587.68,588.25,597.87,579.0,578.09],"scan-avx512-fixed32":[810.91,816.05,814.13,801.57,806.56],"scan-avx512-refill32":[723.81,726.24,728.1,713.85,716.63],"scan-avx512-split32":[725.57,725.9,723.96,717.27,716.57],"scan-avx512-split16":[789.95,787.89,787.65,779.19,778.28],"scan-avx512-mixed32":[660.67,662.13,661.69,651.85,652.55],"scan-avx512-mixed16":[642.11,642.57,643.09,636.14,633.14]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-timings.tsv"},"extension-8t":{"title":"多候选并行延伸","threads":8,"samples":{"old":[111.84],"rebuilt":[113.25],"previous-x86":[75.41],"auto":[75.69],"scan-avx512-queue":[80.3],"scan-avx512-fixed32":[130.46],"scan-avx512-refill32":[97.83],"scan-avx512-split32":[98.37],"scan-avx512-split16":[126.52],"scan-avx512-mixed32":[89.9],"scan-avx512-mixed16":[87.52]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-timings.tsv"},"word-formal":{"title":"Word + Hit · 正式组","threads":1,"samples":{"old":[803.67,809.54,805.67,803.35,806.07],"rebuilt":[809.63,809.06,809.88,809.06,808.63],"auto":[535.15,533.28,534.53,537.3,532.97]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/word-timings.tsv"},"word-word":{"title":"Word + Hit · 分项实验","threads":1,"samples":{"previous-x86":[543.28,538.55,541.39,540.96,539.95],"auto":[531.46,535.43,535.81,535.77,546.96],"scan-seed":[569.21,569.24,568.76,568.85,569.29],"scan-avx512-packed":[549.09,548.16,545.68,551.77,549.19],"scan-avx512-word":[536.68,536.65,538.57,550.6,536.88],"old":[803.67,809.54,805.67,803.35,806.07],"rebuilt":[809.63,809.06,809.88,809.06,808.63]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/word-timings.tsv"},"word-threaded-8t":{"title":"Word + Hit · 验证","threads":8,"samples":{"previous-x86":[75.8],"auto":[74.78],"scan-seed":[79.49],"scan-avx512-packed":[76.57],"scan-avx512-word":[75.54],"old":[110.74],"rebuilt":[111.55]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/word-timings.tsv"},"avx512-formal":{"title":"AVX-512 命中与延伸 · 正式组","threads":1,"samples":{"old":[806.33,805.58,806.04,802.36,811.53],"rebuilt":[809.79,810.13,809.89,809.66,810.66],"auto":[540.41,541.6,542.93,541.68,540.91]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/avx512-timings.tsv"},"avx512-avx512":{"title":"AVX-512 命中与延伸 · 分项实验","threads":1,"samples":{"previous-x86":[604.29,603.95,604.34,603.7,604.2],"auto":[540.64,541.32,540.31,540.6,540.5],"scan-seed":[578.44,578.29,578.8,577.85,577.72],"scan-avx512-ext":[597.47,596.15,596.74,595.61,596.14],"scan-avx512-both":[567.81,567.43,566.3,565.92,569.85],"old":[806.33,805.58,806.04,802.36,811.53],"rebuilt":[809.79,810.13,809.89,809.66,810.66]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/avx512-timings.tsv"},"avx512-threaded-8t":{"title":"AVX-512 命中与延伸 · 验证","threads":8,"samples":{"previous-x86":[83.69],"auto":[75.66],"scan-seed":[80.38],"scan-avx512-ext":[82.93],"scan-avx512-both":[79.04],"old":[110.51],"rebuilt":[111.41]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/avx512-timings.tsv"},"x86-formal":{"title":"首轮移植与 AVX2 · 正式组","threads":1,"samples":{"old":[803.44,806.26,805.05,804.73,806.6],"rebuilt":[809.02,807.43,811.4,808.38,808.82],"auto":[603.99,603.42,603.33,603.58,603.78],"scan-avx2":[637.99,637.13,637.68,636.61,639.34]},"ref":"rebuilt","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-timings.tsv"},"x86-threaded-8t":{"title":"首轮移植与 AVX2 · 验证","threads":8,"samples":{"scan-avx2":[88.02],"old":[110.57],"rebuilt":[111.54],"auto":[83.69]},"ref":"rebuilt","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-timings.tsv"},"x86-components":{"title":"首轮移植与 AVX2 · 组件对照","threads":1,"samples":{"scalar":[805.2],"scan-original":[622.15],"auto":[603.68],"scan-prefetch":[608.38]},"ref":"scalar","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-timings.tsv"}},"blastp-nr148":{"verify":{"title":"默认复核 · score-unroll","threads":1,"samples":{"previous-x86":[524.79,526.56,526.43,518.62,528.3],"scan-avx512":[525.61,511.35,521.63,511.97,522.64],"auto":[506.33,494.32,508.24,493.61,508.76],"old":[811.14,808.73,808.41,811.08,811.71],"rebuilt":[807.34,808.23,807.58,808.15,808.14]},"ref":"scan-avx512","note":"官方和重编时间取自下方三库选型组。旧 Hit 和默认版在同一次复核中计时。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-verify.tsv"},"selection":{"title":"三库选型 · score-unroll","threads":1,"samples":{"previous-x86":[523.8,523.66,517.82,520.86,518.98],"auto":[527.86,526.86,524.32,527.45,525.51],"scan-avx512-score-unroll":[505.22,505.52,507.64,506.64,507.23],"old":[811.14,808.73,808.41,811.08,811.71],"rebuilt":[807.34,808.23,807.58,808.15,808.14]},"ref":"auto","note":"此处 auto 是切换前的 Hit-Level。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-selection.tsv"},"verify-8t":{"title":"默认复核 · score-unroll","threads":8,"samples":{"previous-x86":[69.09],"scan-avx512":[68.7],"auto":[66.34],"old":[106.47],"rebuilt":[116.06]},"ref":"scan-avx512","note":"官方和重编时间取自下方三库选型组。旧 Hit 和默认版在同一次复核中计时。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-verify.tsv"},"selection-8t":{"title":"三库选型 · score-unroll","threads":8,"samples":{"previous-x86":[83.75],"auto":[84.91],"scan-avx512-score-unroll":[81.9],"old":[106.47],"rebuilt":[116.06]},"ref":"auto","note":"此处 auto 是切换前的 Hit-Level。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-selection.tsv"},"predict":{"title":"命中间距与种子预测","threads":1,"samples":{"old":[807.47,805.42,805.34,803.43,802.14],"rebuilt":[803.59,803.68,804.26,803.21,802.92],"previous-x86":[516.35,512.88,516.84,516.66,518.89],"auto":[521.13,521.4,519.87,533.79,518.61],"scan-avx512-probe-adaptive":[564.49,566.37,564.56,563.92,563.62],"scan-avx512-predict-scalar":[544.78,543.33,542.99,544.11,541.97],"scan-avx512-predict-gap":[560.38,558.84,561.89,562.82,562.52],"scan-avx512-predict-score":[555.95,554.93,556.33,558.15,556.92],"scan-avx512-predict-refill":[577.83,576.53,579.62,577.62,577.58],"scan-avx512-predict-adaptive":[557.82,559.84,555.91,558.52,559.98],"scan-avx512-predict-sparse":[546.76,543.91,545.4,544.89,547.9]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-timings.tsv"},"predict-8t":{"title":"命中间距与种子预测","threads":8,"samples":{"old":[106.48],"rebuilt":[106.38],"previous-x86":[71.74],"auto":[72.57],"scan-avx512-probe-adaptive":[75.07],"scan-avx512-predict-scalar":[72.48],"scan-avx512-predict-gap":[74.48],"scan-avx512-predict-score":[74.24],"scan-avx512-predict-refill":[76.72],"scan-avx512-predict-adaptive":[74.42],"scan-avx512-predict-sparse":[72.8]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-timings.tsv"},"probe":{"title":"预延伸与分桶","threads":1,"samples":{"old":[805.91,803.99,805.19,802.36,810.03],"rebuilt":[803.89,804.74,804.57,803.06,803.5],"previous-x86":[514.57,514.7,517.65,516.66,517.33],"auto":[521.54,520.81,519.42,519.42,519.48],"scan-avx512-mixed16":[619.38,615.87,617.73,617.15,617.92],"scan-avx512-probe-scalar":[537.05,535.54,534.86,548.39,535.14],"scan-avx512-probe-fixed":[572.52,571.73,572.04,571.85,572.77],"scan-avx512-probe-refill":[564.16,566.45,566.87,583.86,565.88],"scan-avx512-probe-margin":[561.23,562.24,562.21,564.2,563.07],"scan-avx512-probe-rank":[564.56,565.53,564.89,567.11,569.71],"scan-avx512-probe-adaptive":[551.08,551.66,552.4,552.55,550.11]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-timings.tsv"},"probe-8t":{"title":"预延伸与分桶","threads":8,"samples":{"old":[129.66],"rebuilt":[130.22],"previous-x86":[83.9],"auto":[69.84],"scan-avx512-mixed16":[81.79],"scan-avx512-probe-scalar":[71.53],"scan-avx512-probe-fixed":[75.94],"scan-avx512-probe-refill":[75.26],"scan-avx512-probe-margin":[74.78],"scan-avx512-probe-rank":[75.66],"scan-avx512-probe-adaptive":[73.47]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-timings.tsv"},"extension":{"title":"多候选并行延伸","threads":1,"samples":{"old":[801.4,806.2,804.75,800.87,802.9],"rebuilt":[803.31,802.94,803.54,803.65,803.33],"previous-x86":[514.28,517.24,517.25,516.65,520.03],"auto":[523.7,521.72,522.87,524.24,522.36],"scan-avx512-queue":[560.08,559.59,558.73,560.09,559.81],"scan-avx512-fixed32":[776.83,777.79,777.31,776.86,777.86],"scan-avx512-refill32":[691.58,692.46,694.01,693.65,691.73],"scan-avx512-split32":[691.32,692.76,707.77,693.28,698.77],"scan-avx512-split16":[753.46,753.89,753.01,752.45,754.03],"scan-avx512-mixed32":[629.35,629.65,629.43,630.49,631.94],"scan-avx512-mixed16":[613.39,613.51,612.73,614.7,613.97]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-timings.tsv"},"extension-8t":{"title":"多候选并行延伸","threads":8,"samples":{"old":[109.16],"rebuilt":[115.03],"previous-x86":[69.4],"auto":[85.3],"scan-avx512-queue":[74.59],"scan-avx512-fixed32":[101.78],"scan-avx512-refill32":[90.98],"scan-avx512-split32":[91.71],"scan-avx512-split16":[98.97],"scan-avx512-mixed32":[83.67],"scan-avx512-mixed16":[81.23]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-timings.tsv"},"nr-formal":{"title":"Word + Hit · 正式组","threads":1,"samples":{"old":[804.18,808.2,805.02,807.33,805.26],"rebuilt":[804.05,803.83,803.86,804.72,804.11],"auto":[519.23,520.65,515.66,516.77,518.15]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/nr-timings.tsv"},"nr-word":{"title":"Word + Hit · 分项实验","threads":1,"samples":{"previous-x86":[523.58,525.27,523.22,524.96,522.08],"auto":[518.65,517.48,516.93,517.84,532.59],"scan-seed":[558.56,558.81,559.54,558.09,558.63],"scan-avx512-packed":[532.21,532.38,531.36,533.96,537.52],"scan-avx512-word":[522.28,520.89,519.67,519.07,518.68],"old":[804.18,808.2,805.02,807.33,805.26],"rebuilt":[804.05,803.83,803.86,804.72,804.11]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/nr-timings.tsv"},"nr-threaded-8t":{"title":"Word + Hit · 验证","threads":8,"samples":{"previous-x86":[70.16],"auto":[83.84],"scan-seed":[90.97],"scan-avx512-packed":[86.06],"scan-avx512-word":[84.55],"old":[130.02],"rebuilt":[127.44]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/nr-timings.tsv"},"nr-repeat8-8t":{"title":"Word + Hit · 三轮复测","threads":8,"samples":{"auto":[69.21,69.0,69.11],"scan-avx512-word":[69.68,69.56,69.75],"previous-x86":[69.86,69.96,69.97]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/nr-timings.tsv"},"nr-pair8-8t":{"title":"Word + Hit · 配对复测","threads":8,"samples":{"auto":[83.98],"rebuilt":[106.56]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/nr-timings.tsv"}},"blastp-nr012":{"verify":{"title":"默认复核 · score-unroll","threads":1,"samples":{"previous-x86":[544.84,535.74,548.47,533.93,546.24],"scan-avx512":[542.12,533.12,543.87,532.59,545.02],"auto":[527.07,511.65,524.79,511.22,525.11],"old":[828.8,831.01,832.83,828.2,831.75],"rebuilt":[830.88,832.08,832.93,832.69,832.26]},"ref":"scan-avx512","note":"官方和重编时间取自下方三库选型组。旧 Hit 和默认版在同一次复核中计时。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-verify.tsv"},"selection":{"title":"三库选型 · score-unroll","threads":1,"samples":{"previous-x86":[535.78,535.37,533.63,533.32,534.02],"auto":[540.54,540.13,537.97,541.91,539.94],"scan-avx512-score-unroll":[515.82,516.55,516.7,517.71,517.54],"old":[828.8,831.01,832.83,828.2,831.75],"rebuilt":[830.88,832.08,832.93,832.69,832.26]},"ref":"auto","note":"此处 auto 是切换前的 Hit-Level。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-selection.tsv"},"verify-8t":{"title":"默认复核 · score-unroll","threads":8,"samples":{"previous-x86":[71.97],"scan-avx512":[71.23],"auto":[68.89],"old":[110.01],"rebuilt":[110.16]},"ref":"scan-avx512","note":"官方和重编时间取自下方三库选型组。旧 Hit 和默认版在同一次复核中计时。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-verify.tsv"},"selection-8t":{"title":"三库选型 · score-unroll","threads":8,"samples":{"previous-x86":[71.71],"auto":[72.36],"scan-avx512-score-unroll":[69.46],"old":[110.01],"rebuilt":[110.16]},"ref":"auto","note":"此处 auto 是切换前的 Hit-Level。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/x86-selection.tsv"},"predict":{"title":"命中间距与种子预测","threads":1,"samples":{"old":[830.28,832.07,832.84,836.03,834.41],"rebuilt":[831.99,833.16,833.82,832.27,834.46],"previous-x86":[536.7,536.74,537.68,539.01,535.02],"auto":[544.22,542.23,540.52,542.69,539.73],"scan-avx512-probe-adaptive":[587.68,588.16,588.74,589.8,583.0],"scan-avx512-predict-scalar":[567.68,564.03,564.4,563.34,561.07],"scan-avx512-predict-gap":[584.39,581.98,583.28,582.31,581.07],"scan-avx512-predict-score":[579.28,580.48,579.16,579.68,578.86],"scan-avx512-predict-refill":[600.59,600.16,601.1,603.25,598.48],"scan-avx512-predict-adaptive":[582.29,580.49,582.13,581.23,577.94],"scan-avx512-predict-sparse":[570.4,569.91,568.24,569.87,565.3]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-timings.tsv"},"predict-8t":{"title":"命中间距与种子预测","threads":8,"samples":{"old":[110.73],"rebuilt":[110.44],"previous-x86":[71.86],"auto":[72.32],"scan-avx512-probe-adaptive":[77.69],"scan-avx512-predict-scalar":[75.28],"scan-avx512-predict-gap":[77.18],"scan-avx512-predict-score":[76.92],"scan-avx512-predict-refill":[79.66],"scan-avx512-predict-adaptive":[77.18],"scan-avx512-predict-sparse":[75.6]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-timings.tsv"},"probe":{"title":"预延伸与分桶","threads":1,"samples":{"old":[830.87,831.03,831.81,831.05,832.46],"rebuilt":[833.26,834.37,834.25,832.4,832.57],"previous-x86":[537.62,547.59,546.43,545.09,534.11],"auto":[541.08,549.51,550.09,550.78,537.98],"scan-avx512-mixed16":[644.24,669.39,650.62,650.78,641.76],"scan-avx512-probe-scalar":[554.6,567.73,566.12,566.17,553.34],"scan-avx512-probe-fixed":[594.49,602.78,603.65,603.91,592.93],"scan-avx512-probe-refill":[586.96,598.75,596.28,596.85,586.4],"scan-avx512-probe-margin":[585.69,592.05,593.53,592.41,582.09],"scan-avx512-probe-rank":[587.73,594.34,598.77,594.63,586.46],"scan-avx512-probe-adaptive":[573.31,581.15,580.66,582.37,570.89]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-timings.tsv"},"probe-8t":{"title":"预延伸与分桶","threads":8,"samples":{"old":[110.56],"rebuilt":[110.35],"previous-x86":[71.77],"auto":[72.33],"scan-avx512-mixed16":[84.85],"scan-avx512-probe-scalar":[74.08],"scan-avx512-probe-fixed":[78.53],"scan-avx512-probe-refill":[77.77],"scan-avx512-probe-margin":[77.51],"scan-avx512-probe-rank":[77.87],"scan-avx512-probe-adaptive":[76.15]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-timings.tsv"},"extension":{"title":"多候选并行延伸","threads":1,"samples":{"old":[835.02,831.73,833.94,831.23,830.41],"rebuilt":[835.77,832.67,835.03,833.65,833.7],"previous-x86":[533.96,536.88,535.99,534.14,545.26],"auto":[557.98,540.73,541.61,541.2,542.39],"scan-avx512-queue":[579.28,580.78,580.27,579.54,581.26],"scan-avx512-fixed32":[818.47,804.47,804.08,804.83,807.81],"scan-avx512-refill32":[716.65,715.59,716.72,718.0,717.54],"scan-avx512-split32":[717.21,716.37,718.38,718.31,722.23],"scan-avx512-split16":[787.0,787.3,785.94,786.83,787.73],"scan-avx512-mixed32":[653.17,655.78,653.98,654.41,652.21],"scan-avx512-mixed16":[636.88,638.38,638.1,637.42,636.36]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-timings.tsv"},"extension-8t":{"title":"多候选并行延伸","threads":8,"samples":{"old":[110.14],"rebuilt":[111.58],"previous-x86":[71.79],"auto":[88.88],"scan-avx512-queue":[77.41],"scan-avx512-fixed32":[105.63],"scan-avx512-refill32":[115.82],"scan-avx512-split32":[95.26],"scan-avx512-split16":[102.67],"scan-avx512-mixed32":[99.93],"scan-avx512-mixed16":[84.34]},"ref":"previous-x86","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-timings.tsv"},"nr-vol012":{"title":"Word + Hit · 单次复核","threads":1,"samples":{"old":[832.75],"rebuilt":[830.97],"auto":[534.09],"scan-avx512-word":[542.78],"previous-x86":[542.1]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/nr-timings.tsv"}},"sample-sprot":{"recheck":{"title":"跨序列版本复测","threads":1,"samples":{"archive-cross":[15.4,15.4,15.4,15.37,15.39],"new-cross":[15.86,15.84,15.84,15.85,15.88],"score-cross":[15.1,15.08,15.11,15.08,15.08],"auto":[14.67,14.75,14.87,14.69,14.69],"frozen":[14.65,14.62,14.63,14.74,14.61]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/score-recheck.tsv"},"extension-sweep":{"title":"队列、补位与混合阈值","threads":1,"samples":{"queue · 64/1/0":[15.53,15.57,15.59],"queue · 32/1/0":[15.56,15.58,15.59],"queue · 16/1/0":[15.51,15.47,15.59],"fixed32 · 64/1/0":[20.84,20.81,20.77],"fixed32 · 32/1/0":[21.65,21.74,21.7],"fixed32 · 16/1/0":[21.85,22.05,21.8],"refill32 · 64/1/0":[18.77,18.57,18.5],"refill32 · 32/1/0":[19.49,19.53,19.48],"refill32 · 16/1/0":[22.1,22.09,21.78],"refill32 · 64/4/0":[18.76,18.74,18.75],"refill32 · 64/8/0":[19.11,19.04,19.01],"split32 · 64/1/0":[18.56,18.6,18.59],"split32 · 32/1/0":[20.01,19.99,19.87],"split32 · 16/1/0":[22.81,22.56,22.72],"split32 · 64/4/0":[18.98,18.86,18.86],"split32 · 64/8/0":[18.97,19.09,18.99],"split16 · 64/1/0":[20.02,20.01,20.02],"split16 · 32/1/0":[22.96,22.93,23.02],"split16 · 16/1/0":[29.09,29.1,29.01],"split16 · 64/4/0":[20.14,20.23,19.97],"split16 · 64/8/0":[20.31,20.05,20.17],"mixed32 · 64/1/8":[17.44,17.35,17.32],"mixed32 · 32/1/8":[17.27,17.23,17.2],"mixed32 · 16/1/8":[17.32,17.42,17.41],"mixed32 · 64/4/8":[17.53,17.57,17.55],"mixed32 · 64/8/8":[17.77,17.78,17.72],"mixed32 · 64/1/4":[17.88,17.87,17.69],"mixed32 · 64/1/12":[17.42,17.02,17.08],"mixed16 · 64/1/16":[16.92,16.98,17.19],"mixed16 · 32/1/16":[17.06,17.15,17.16],"mixed16 · 16/1/16":[16.05,16.05,16.05],"mixed16 · 64/4/16":[16.91,17.04,17.05],"mixed16 · 64/8/16":[17.04,17.19,17.1],"mixed16 · 64/1/8":[17.93,18.0,17.77],"mixed16 · 64/1/24":[16.86,16.65,16.67],"immediate":[14.98,14.72,14.73]},"ref":"immediate","note":"参数依次为队列长度、补位阈值和最低活跃路数。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/extension-sweep.tsv"},"probe-sweep-16":{"title":"预延伸深度 · 16","threads":1,"samples":{"probe-scalar":[15.59,15.34,15.23],"probe-fixed":[19.21,19.03,18.86],"probe-refill":[17.93,17.68,17.9],"probe-margin":[17.7,17.45,17.6],"probe-rank":[17.91,17.99,17.64],"probe-adaptive":[17.36,17.01,16.96],"immediate":[15.28,15.23,14.92]},"ref":"immediate","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-sweep.tsv"},"probe-sweep-20":{"title":"预延伸深度 · 20","threads":1,"samples":{"probe-scalar":[15.6,15.28,15.31],"probe-fixed":[18.19,17.86,17.78],"probe-refill":[17.31,17.03,16.96],"probe-margin":[17.08,16.83,16.74],"probe-rank":[17.31,17.1,16.96],"probe-adaptive":[16.87,16.59,16.48],"immediate":[15.23,14.98,14.97]},"ref":"immediate","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-sweep.tsv"},"probe-sweep-24":{"title":"预延伸深度 · 24","threads":1,"samples":{"probe-scalar":[15.57,15.31,15.25],"probe-fixed":[17.32,17.12,16.99],"probe-refill":[16.83,16.54,16.47],"probe-margin":[16.93,16.41,16.6],"probe-rank":[16.95,16.55,16.48],"probe-adaptive":[16.43,16.19,16.13],"immediate":[15.54,15.01,15.03]},"ref":"immediate","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-sweep.tsv"},"probe-sweep-28":{"title":"预延伸深度 · 28","threads":1,"samples":{"probe-scalar":[15.56,15.39,15.24],"probe-fixed":[16.72,16.52,16.48],"probe-refill":[16.45,16.22,16.2],"probe-margin":[16.3,16.11,16.01],"probe-rank":[16.45,16.2,15.91],"probe-adaptive":[16.17,15.57,15.57],"immediate":[14.74,14.83,14.73]},"ref":"immediate","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-sweep.tsv"},"probe-sweep-32":{"title":"预延伸深度 · 32","threads":1,"samples":{"probe-scalar":[14.97,14.97,15.02],"probe-fixed":[15.78,15.9,15.94],"probe-refill":[15.6,15.69,15.72],"probe-margin":[15.61,15.58,15.67],"probe-rank":[15.71,15.64,15.62],"probe-adaptive":[15.4,15.37,15.69],"immediate":[14.77,14.98,14.92]},"ref":"immediate","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-sweep.tsv"},"probe-order-probe-margin":{"title":"原序与排序 · probe-margin","threads":1,"samples":{"unordered":[15.62,15.55,15.62,15.53,15.59],"ordered":[15.51,15.5,15.54,15.57,15.56]},"ref":"unordered","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-order.tsv"},"probe-order-probe-rank":{"title":"原序与排序 · probe-rank","threads":1,"samples":{"unordered":[15.55,15.58,15.58,15.69,15.62],"ordered":[15.94,15.64,15.69,15.65,15.64]},"ref":"unordered","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-order.tsv"},"probe-order-probe-adaptive":{"title":"原序与排序 · probe-adaptive","threads":1,"samples":{"unordered":[15.29,15.34,15.34,15.33,15.34],"ordered":[15.3,15.34,15.34,15.38,15.3]},"ref":"unordered","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/probe-order.tsv"},"predict-sweep":{"title":"预测门槛","threads":1,"samples":{"immediate":[14.7,14.58,14.71],"probe-adaptive":[15.88,15.57,15.65],"predict-scalar · 38.50":[15.19,15.31,15.18],"predict-gap · 36.00":[15.93,15.98,16.16],"predict-gap · 38.50":[15.75,15.81,15.78],"predict-gap · 39.00":[15.59,15.4,15.34],"predict-gap · 39.80":[15.3,15.18,15.18],"predict-score · 28.00":[16.66,16.61,16.91],"predict-score · 28.10":[15.52,15.48,15.49],"predict-refill · 36.00":[16.48,16.52,16.49],"predict-refill · 38.50":[16.03,16.01,16.21],"predict-refill · 39.00":[15.86,16.12,15.94],"predict-refill · 39.50":[15.93,15.92,15.71],"predict-refill · 39.80":[15.84,15.68,15.73],"predict-adaptive · 36.00":[15.92,16.34,15.89],"predict-adaptive · 38.50":[15.53,15.55,15.46],"predict-adaptive · 39.00":[15.36,15.4,15.31],"predict-adaptive · 39.50":[15.31,15.34,15.39],"predict-sparse · 39.80":[15.14,15.41,15.3],"predict-sparse · 39.90":[15.49,15.58,15.1],"predict-sparse · 39.95":[15.31,15.11,15.15]},"ref":"immediate","note":"数字为预测步数门槛。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/predict-sweep.tsv"},"cross-sweep":{"title":"跨序列门槛","threads":1,"samples":{"immediate":[14.73,14.63,14.61],"predict-adaptive · 38.50":[15.47,15.45,15.44],"predict-refill · 38.50":[15.92,15.88,15.85],"cross-serial · 38.50":[15.74,15.59,15.63],"cross-refill · 38.50":[16.31,16.0,16.06],"cross-adaptive · 38.50":[16.21,15.8,15.72],"cross-wide · 38.50":[15.93,16.12,15.95],"predict-adaptive · 39.80":[15.12,15.18,15.11],"predict-refill · 39.80":[15.72,15.56,15.67],"cross-serial · 39.80":[15.28,15.22,15.23],"cross-refill · 39.80":[15.73,15.56,15.67],"cross-adaptive · 39.80":[15.72,15.41,15.42],"cross-wide · 39.80":[15.66,15.56,15.55]},"ref":"immediate","note":"数字为预测步数门槛。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/cross-sweep.tsv"},"score-sample":{"title":"评分访存","threads":1,"samples":{"auto":[14.73,14.7,14.71],"avx512-cross-sparse":[15.89,15.86,15.84],"avx512-score-direct":[14.76,14.73,14.67],"avx512-score-short":[14.71,14.66,14.66],"avx512-score-row":[14.74,14.75,14.69],"avx512-score-tag":[14.3,14.3,14.26],"avx512-score-tagrow":[14.3,14.35,14.2],"avx512-score-seed":[14.28,14.24,14.36],"avx512-score-unroll":[14.25,14.26,14.26],"avx512-score-cross":[15.39,15.18,15.06]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/72577acdd7e1df5dd8194411aef7541f46a5886d/docs/score-sample.tsv"}},"arm-sprot":{"arm-hit-selection-formal":{"title":"NEON 四路命中 · 选型","threads":1,"samples":{"old":[368.89,369.83,369.01,369.31,368.85],"rebuilt":[357.16,361.39,358.1,356.63,356.32],"previous-arm":[269.25,268.78,269.35,268.02,267.88],"scan-seed":[267.02,267.06,265.89,267.39,265.9],"scan-neon":[276.26,276.88,276.43,276.33,276.38],"scan-neon-hit":[264.43,265.0,264.65,264.42,264.89]},"ref":"scan-seed","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/arm-hit-timings.tsv"},"arm-hit-selection-threaded-8t":{"title":"NEON 四路命中 · 选型","threads":8,"samples":{"old":[49.85],"rebuilt":[48.6],"previous-arm":[36.9],"scan-seed":[37.02],"scan-neon":[38.07],"scan-neon-hit":[36.29]},"ref":"scan-seed","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/arm-hit-timings.tsv"},"arm-hit-default-formal":{"title":"NEON 四路命中 · 默认复核","threads":1,"samples":{"old":[369.22,369.81,369.89,369.43,368.99],"rebuilt":[357.11,361.08,358.26,357.0,355.83],"previous-arm":[269.29,291.14,268.5,268.09,269.33],"scan-seed":[265.91,267.83,266.75,267.36,266.46],"scan-neon":[276.57,277.12,276.33,276.44,276.08],"auto":[264.32,265.03,264.78,264.46,264.1]},"ref":"scan-seed","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/arm-hit-timings.tsv"},"arm-hit-default-threaded-8t":{"title":"NEON 四路命中 · 默认复核","threads":8,"samples":{"old":[49.4],"rebuilt":[48.4],"previous-arm":[36.69],"scan-seed":[36.3],"scan-neon":[37.74],"auto":[36.08]},"ref":"scan-seed","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/arm-hit-timings.tsv"},"scan-formal":{"title":"打包、预取与扫描 · 正式组","threads":1,"samples":{"old":[371.59,372.15,376.61,373.44,373.04],"rebuilt":[359.93,360.89,362.34,361.21,361.12],"previous-gapped":[289.04,286.71,287.35,287.43,288.64],"auto":[272.94,275.39,271.4,270.54,270.87],"scan-neon":[281.38,278.92,280.29,282.47,278.01],"scan-pair":[287.22,286.78,287.55,290.39,286.89]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/scan-timings.tsv"},"scan-scan":{"title":"打包、预取与扫描 · 分项实验","threads":1,"samples":{"previous-gapped":[288.55,294.25,288.26,291.55,289.31],"scan-original":[289.55,289.13,287.72,291.41,288.79],"scan-packed":[368.42,366.75,364.94,370.93,359.52],"scan-branch":[294.91,294.16,293.64,294.14,294.32],"scan-prefetch":[280.95,292.66,280.23,280.14,281.44],"auto":[275.83,273.91,276.93,272.72,276.94],"old":[371.59,372.15,376.61,373.44,373.04],"rebuilt":[359.93,360.89,362.34,361.21,361.12]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/scan-timings.tsv"},"scan-threaded-8t":{"title":"打包、预取与扫描 · 验证","threads":8,"samples":{"old":[49.26],"auto":[36.55],"previous-gapped":[37.98],"rebuilt":[47.63],"scan-neon":[36.98],"scan-pair":[38.21],"scan-branch":[38.67],"scan-packed":[46.98],"scan-original":[37.66],"scan-prefetch":[36.78]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/scan-timings.tsv"},"gapped-formal":{"title":"有间隙动态规划 · 正式组","threads":1,"samples":{"old":[373.33,373.79,374.73,372.05,374.53],"rebuilt":[360.61,362.69,359.74,360.12,363.16],"previous-wide":[292.89,293.73,295.58,293.17,293.04],"auto":[288.01,288.54,286.16,287.2,289.92],"gap-neon":[307.35,307.41,306.95,306.38,307.63],"gap-mixed":[291.3,287.26,287.31,286.47,290.55]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/gapped-timings.tsv"},"gapped-gapped":{"title":"有间隙动态规划 · 分项实验","threads":1,"samples":{"previous-wide":[291.43,292.97,292.19,293.48,293.71],"gap-original":[293.27,293.31,294.71,293.77,293.8],"gap-score":[291.31,289.23,287.97,291.45,290.96],"gap-trace":[292.53,292.51,291.82,292.5,292.89],"gap-mixed":[287.19,289.25,288.69,287.93,288.34],"auto":[289.79,287.09,287.94,286.61,286.91],"old":[373.33,373.79,374.73,372.05,374.53],"rebuilt":[360.61,362.69,359.74,360.12,363.16]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/gapped-timings.tsv"},"gapped-threaded-8t":{"title":"有间隙动态规划 · 验证","threads":8,"samples":{"old":[49.09],"auto":[38.02],"previous-wide":[38.91],"rebuilt":[47.72],"gap-neon":[40.96],"gap-mixed":[38.1],"gap-score":[37.99],"gap-trace":[38.36],"gap-original":[38.64]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/gapped-timings.tsv"},"wide-formal":{"title":"Int8 与混合延伸 · 正式组","threads":1,"samples":{"old":[373.17,375.38,372.36,373.56,375.51],"rebuilt":[360.91,361.72,362.23,360.08,361.23],"auto":[292.75,292.57,296.62,294.82,293.61],"previous-fused":[310.28,309.95,309.27,307.53,306.2],"neon-i8":[324.59,323.39,325.1,321.48,323.91],"hybrid-i8":[326.11,323.0,319.91,321.76,333.95]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/wide-timings.tsv"},"wide-wide":{"title":"Int8 与混合延伸 · 分项实验","threads":1,"samples":{"previous-i16":[331.54,333.51,333.87,338.29,334.25],"neon-i8":[321.93,324.3,326.81,325.45,324.09],"hybrid-prefix":[306.33,306.11,306.71,306.73,308.21],"direct":[296.25,295.21,298.18,297.51,299.16],"factor":[301.42,302.27,301.81,309.8,304.11],"auto":[293.04,293.56,293.66,294.09,295.12],"old":[373.17,375.38,372.36,373.56,375.51],"rebuilt":[360.91,361.72,362.23,360.08,361.23]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/wide-timings.tsv"},"wide-threaded-8t":{"title":"Int8 与混合延伸 · 验证","threads":8,"samples":{"old":[49.04],"auto":[38.99],"previous-fused":[40.62],"rebuilt":[47.77],"neon-i8":[43.01],"previous-i16":[43.41],"hybrid-i8":[42.23],"hybrid-prefix":[40.29],"direct":[38.95],"factor":[39.9]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/wide-timings.tsv"},"i16-formal":{"title":"Int16 与方向调度 · 正式组","threads":1,"samples":{"old":[370.41,372.32,370.43,371.46,370.52],"rebuilt":[360.91,359.8,358.25,357.44,357.1],"auto":[303.63,304.56,303.46,303.01,303.16],"neon-tbl":[345.59,348.99,338.16,337.43,336.95],"neon-i16":[326.57,326.24,330.81,327.17,326.11],"neon-i16-full":[360.94,362.53,351.38,351.7,351.24]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/i16-timings.tsv"},"i16-widths":{"title":"Int16 与方向调度 · 分项实验","threads":1,"samples":{"previous-fused":[301.25,301.54,301.59,300.97,300.68],"previous-tbl":[330.47,328.16,329.69,328.7,333.65],"neon-i16":[326.73,325.44,328.08,325.26,325.15],"neon-i16-full":[351.1,350.21,348.84,349.78,350.36],"old":[370.41,372.32,370.43,371.46,370.52],"rebuilt":[360.91,359.8,358.25,357.44,357.1]},"ref":"previous-fused","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/i16-timings.tsv"},"i16-threaded-8t":{"title":"Int16 与方向调度 · 验证","threads":8,"samples":{"previous-fused":[40.59],"previous-tbl":[46.4],"neon-i16":[45.17],"neon-i16-full":[48.11],"auto":[40.57],"old":[49.09],"rebuilt":[50.09],"neon-tbl":[44.37]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/i16-timings.tsv"},"table-formal":{"title":"评分表与 TBL · 正式组","threads":1,"samples":{"old":[368.82,369.65,368.83,368.81,369.82],"rebuilt":[357.1,356.21,356.87,356.04,357.09],"auto":[311.26,305.14,301.03,300.57,302.96],"neon-tbl":[330.55,329.39,329.07,329.33,329.96]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/table-timings.tsv"},"table-scores":{"title":"评分表与 TBL · 分项实验","threads":1,"samples":{"previous-fused":[300.14,301.14,301.54,300.92,300.76],"previous-stream":[338.32,339.1,337.85,337.67,337.69],"neon-load":[331.38,331.46,335.26,330.89,332.0],"neon-tbl":[329.67,329.21,329.98,329.02,327.75],"auto":[300.65,302.42,302.25,301.35,301.86],"old":[368.82,369.65,368.83,368.81,369.82],"rebuilt":[357.1,356.21,356.87,356.04,357.09]},"ref":"auto","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/table-timings.tsv"},"table-threaded-8t":{"title":"评分表与 TBL · 验证","threads":8,"samples":{"previous-fused":[40.25],"previous-stream":[45.15],"neon-load":[44.52],"neon-tbl":[44.01],"auto":[40.52],"old":[49.61],"rebuilt":[47.8],"neon-stream":[44.95]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/table-timings.tsv"},"hit-filter-formal":{"title":"命中筛选与补位 · 正式组","threads":1,"samples":{"old":[369.62,369.33,369.33,369.34,370.08],"rebuilt":[356.86,357.89,360.0,356.19,356.44],"previous":[316.65,316.79,317.12,316.73,317.35],"auto":[300.52,300.94,300.27,300.44,301.54],"neon-filter":[309.45,308.86,309.36,310.32,309.54],"neon-window":[330.36,331.07,330.85,330.47,330.86]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/hit-filter-timings.tsv"},"hit-filter-extensions":{"title":"命中筛选与补位 · 分项实验","threads":1,"samples":{"previous":[319.44,322.78,320.32,321.12,319.83],"previous-refill":[408.5,400.55,399.7,405.59,400.4],"neon-fixed":[354.62,366.68,356.92,356.91,356.75],"neon-refill":[374.1,361.33,363.06,362.51,361.7],"neon-stream":[341.03,352.36,343.36,345.89,342.31],"old":[369.62,369.33,369.33,369.34,370.08],"rebuilt":[356.86,357.89,360.0,356.19,356.44]},"ref":"previous","note":"原版来自同期独立测试组。比较单项变化请用本组对照。","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/hit-filter-timings.tsv"},"hit-filter-threaded-8t":{"title":"命中筛选与补位 · 验证","threads":8,"samples":{"previous":[42.29],"auto":[40.9],"old":[49.3],"neon-filter":[41.6],"neon-window":[44.68],"rebuilt":[47.45],"previous-refill":[52.17],"neon-refill":[47.54],"neon-stream":[44.72],"neon-fixed":[47.1],"scalar-opt":[42.36]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/hit-filter-timings.tsv"},"base-formal":{"title":"首轮 NEON · 正式组","threads":1,"samples":{"old":[368.59,370.23,372.76,368.98,368.92],"rebuilt":[356.85,356.4,356.18,356.61,356.02],"auto":[316.19,316.89,317.1,316.26,316.29],"neon-fixed":[385.39,395.03,386.34,385.22,385.47],"neon-refill":[394.11,393.98,394.72,394.22,394.26]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/timings.tsv"},"base-threaded-8t":{"title":"首轮 NEON · 验证","threads":8,"samples":{"old":[49.44],"rebuilt":[47.56],"auto":[42.63],"scalar-opt":[42.41],"context":[44.35],"scalar":[47.85],"neon-fixed":[52.48],"neon-refill":[53.1]},"ref":"auto","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/timings.tsv"},"base-components":{"title":"首轮 NEON · 组件对照","threads":1,"samples":{"scalar":[355.98],"context":[332.22],"scalar-opt":[318.55],"rebuilt":[357.66],"auto":[318.4]},"ref":"scalar","note":"","source":"https://github.com/HangboZhu/BLAST-SIMD/blob/10da335b8ff922c6c07aaf71974d8ac678b90273/docs/timings.tsv"}}}}
 </script>
 <script>
 (() => {
@@ -773,27 +870,44 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
   const programs = {blastn:'BLASTN', megablast:'MegaBLAST', blastx:'BLASTX', tblastn:'TBLASTN', tblastx:'TBLASTX'};
   const modes = {auto:'当前默认', adaptive:'按步长选扫描', original:'原版路径', old:'官方版', rebuilt:'重编原版', previous:'旧 main',
     'scalar-opt':'标量优化', word:'Word', 'avx512-hit':'Hit-Level', 'score-unroll':'score-unroll',
-    'scalar-dp':'标量 + DP', 'paired-full':'SIMD + DP', full:'有间隙优化', translate:'六框 SIMD'};
+    'scalar-dp':'标量 + DP', 'paired-full':'SIMD + DP', full:'有间隙优化', translate:'六框 SIMD',
+    current:'同期 main', scalar:'分块标量', hit:'分块 Hit', 'word-hit':'Word + Hit',
+    fixed32:'固定批次', refill32:'动态补位', predict32:'同序列预测', cross32:'跨序列预测'};
+  const trials = {word:['scalar','word','hit','word-hit'], extension:['fixed32','refill32','predict32','cross32']};
+  const groupNames = {word:'分块扫描', extension:'并行延伸', verify:'默认复核', trial:'初筛', ablation:'扫描对照'};
+  const codeRepo = 'https://github.com/HangboZhu/BLAST-SIMD/';
+  const docs = codeRepo+'blob/main/docs/';
+  const trialControls = {word:'scalar',hit:'scalar','word-hit':'hit',refill32:'fixed32',predict32:'refill32',cross32:'predict32'};
+  const schedulers = {
+    fixed32:'每批最多 16 个候选，各通道独立判断 X-drop。等待整批完成再启动下一批。',
+    refill32:'压缩已完成的结果，向空闲通道补入待延伸的候选。',
+    predict32:'利用两个命中的间距和种子得分预测开销，预计较长的候选在同一 Subject 内组批，其余立即标量延伸。',
+    cross32:'按相同条件预测长候选，最多交错扫描 8 个 Subject。短候选仍立即标量延伸。'
+  };
   const nt = ['rna','mito'], aa = ['sprot','nr148','nr012'];
   const pct = x => (100*x).toFixed(2) + '%';
   const ratio = (a,b) => (a/b).toFixed(3) + '×';
   const sec = t => t.toFixed(2);
-  const median = times => [...times].sort((a,b) => a-b)[2];
+  const median = times => [...times].sort((a,b) => a-b)[Math.floor(times.length/2)];
+  const wins = (times, ref) => times.filter((t,i) => t<ref[i]).length;
+  const saving = (ref,t) => ref===t ? '持平' : (ref>t?'省时 ':'多用 ')+pct(Math.abs(1-t/ref));
+  const labelFor = (task,key) => key==='avx512-hit' && ['blastn','megablast'].includes(task) ? 'Word + Hit' :
+    key==='full' && task==='megablast' ? '组合实验' : modes[key];
   const stats = (data, mode) => {
     const t = data[mode], m = median(t);
     return {m, wins:t.filter((s,i) => s < Math.min(data.old[i],data.rebuilt[i])).length,
-      before:median(data.previous), ref:median(data.rebuilt), old:median(data.old)};
+      before:median(data.current || data.previous), ref:median(data.rebuilt), old:median(data.old)};
   };
   const steps = [...document.querySelectorAll('#protein .bp-fig')];
-  function flow(task, backend, profile) {
+  function flow(task, backend, profile, trial) {
     const list = el('task-steps');
     list.replaceChildren();
     const dna = task === 'blastn' || task === 'megablast', mega = task === 'megablast';
     const active = !['old','rebuilt','previous','original'].includes(backend);
     const simd = active && !['scalar-opt','scalar-dp'].includes(backend);
-    const hit = simd && backend !== 'word';
-    const score = ['scalar-dp','score-unroll','full','translate'].includes(backend);
-    const gap = ['scalar-dp','full','translate'].includes(backend) && task !== 'tblastx' && !mega;
+    const hit = simd && !['word','scalar'].includes(backend);
+    const score = trial || ['scalar-dp','score-unroll','full','translate'].includes(backend);
+    const gap = (trial || ['scalar-dp','full','translate'].includes(backend)) && task !== 'tblastx' && !mega;
     function step(icon, title, note, text, kind='', tag='沿用原版') {
       const row = document.createElement('li');
       row.className = 'bp-step';
@@ -809,7 +923,7 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
       list.append(row);
     }
     function frames(side) {
-      const fast = backend === 'translate' && side === '目标';
+      const fast = (trial || backend === 'translate') && side === '目标';
       step(0, side+'序列翻译', 'Six frames', fast ? '按遗传密码表并行生成正反链读框，复用线程内缓冲区。短片段按原顺序处理。' :
         '正链和反链各取三个读框，保留原始坐标和读框编号。', fast?'simd':'',fast?'AVX-512 VBMI':'沿用原版');
     }
@@ -825,11 +939,16 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
       if (hit && profile?.diag) step(3,'命中检查','Hit-Level','并行计算对角线，按输入顺序访问和更新哈希链。','simd','16 个对角线偏移');
       else step(3,'命中检查','Hit-Level',mega?'先补齐完整 28 nt 匹配，再按原顺序处理命中。':hit?'当前批次使用较短查表词，沿用逐个补齐与检查流程。':'逐个检查对角线和重复命中。');
     } else {
-      step(2,'扫描目标序列','Word scan',active?'滚动查找连续命中列表，逐词访问。':'查找与当前三残基词对应的查询位置。',active?'cpu':'',active?'标量查表':'沿用原版');
+      if (trial==='word') {
+        const vec = ['word','word-hit'].includes(backend);
+        step(2,'分块查词','Word scan',vec?'并行生成相邻三残基词的索引，按掩码读取命中列表，每块最多 128 个词。':
+          '同样按 128 个词分块，使用标量滚动索引查找连续命中列表。',vec?'simd':'cpu',vec?'AVX-512 · 16 个词':'标量查表');
+      } else step(2,'扫描目标序列','Word scan',active?'滚动查找连续命中列表，逐词访问。':'查找与当前三残基词对应的查询位置。',active?'cpu':'',active?'标量查表':'沿用原版');
       if (hit) step(3,'双命中筛选','Hit-Level','并行检查窗口，遇到重复槽位或短列表时按序处理。','simd','AVX-512 · 最多 16 个命中');
       else step(3,'双命中筛选','Hit-Level','逐个检查同一对角线上的两个命中，保留窗口限制。',active?'cpu':'',active?'标量检查':'沿用原版');
     }
-    if (dna && (score || backend==='scalar-opt')) step(4,'无间隙延伸','Ungapped extension','复用打包查询字节，按原有条件进行精确复核。','cpu','四碱基查表');
+    if (trial==='extension') step(4,'无间隙延伸','Ungapped extension',schedulers[backend],'simd','AVX-512 · '+modes[backend]);
+    else if (dna && (score || backend==='scalar-opt')) step(4,'无间隙延伸','Ungapped extension','复用打包查询字节，按原有条件进行精确复核。','cpu','四碱基查表');
     else if (score) step(4,'无间隙延伸','Ungapped extension','复用安全的种子评分，左延伸展开四次，每步检查 X-drop。','cpu','score-unroll');
     else step(4,'无间隙延伸','Ungapped extension','逐个候选执行左右延伸，保持原有停止条件。',active&&!dna?'cpu':'',active&&!dna?'即时标量延伸':'沿用原版');
     if (task !== 'tblastx') {
@@ -840,7 +959,19 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     step(8,'统计、排序与输出','Results',task==='tblastx'?'TBLASTX 仅做无间隙搜索，按读框还原坐标并输出。':'计算 E-value，保留排序、坐标和输出格式。');
   }
 
-  function diagnostics(row, backend) {
+  function diagnostics(row, backend, trial) {
+    if (trial) {
+      const p = row[trial].profiles[backend];
+      const lanes = (v,label) => v==null ? label+'使用标量处理。' : label+'的向量通道利用率为 '+pct(v)+'。';
+      el('task-diag-title').textContent = groupNames[trial]+' · 通道利用率';
+      el('task-diag').textContent = trial==='word' ?
+        lanes(p.word_lane_use,'查词')+lanes(p.hit_lane_use,'命中筛选')+'两阶段的向量覆盖率分别为 '+pct(p.word_coverage)+' 和 '+pct(p.hit_coverage)+'。' :
+        lanes(p.lane_use,'候选延伸')+'进入 SIMD 的候选占 '+pct(p.job_coverage)+'。'+
+        (p.refill_share==null?'固定批次不补位。':'补位占抽样向量内核时间的 '+pct(p.refill_share)+'。')+
+        (backend==='cross32'?'跨序列混合步数占 '+pct(p.mixed_fraction)+'。':'');
+      el('task-counter').textContent = '实际延伸 '+p.jobs.toLocaleString('zh-CN')+' 个候选。计数运行独立于正式计时。';
+      return;
+    }
     const p = row.profiles[backend];
     const digits = n => n.toLocaleString('zh-CN');
     el('task-diag-title').textContent = p ? '扫描与延伸计数' : '命中分布';
@@ -860,15 +991,223 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     }
   }
 
+  function trialButtons(row, task, db, mode) {
+    const extras = el('task-extras');
+    extras.hidden = !row.word;
+    if (!row.word) return;
+    extras.replaceChildren();
+    for (const [group, keys] of Object.entries(trials)) {
+      const panel = document.createElement('div');
+      panel.className = 'trial-row';
+      panel.innerHTML = '<div><strong>'+groupNames[group]+'</strong><small>相对同期 main</small></div>';
+      const s = row[group].samples;
+      for (const key of keys) {
+        const b = document.createElement('button');
+        b.value = key;
+        b.setAttribute('aria-pressed', String(key===mode));
+        b.innerHTML = '<span>'+modes[key]+'</span><b>'+ratio(median(s.current),median(s[key]))+'</b>';
+        b.onclick = () => {location.hash = [task, db, key].join('/')};
+        panel.append(b);
+      }
+      extras.append(panel);
+    }
+  }
+
+  // Keep controls from each experiment separate, even if the backend names match.
+  function groupsFor(task,db) {
+    const id = task+'-'+db;
+    if (bench.history[id]) return bench.history[id];
+    const row = bench.cases[id], sets = {};
+    function add(key, samples, ref, file, note, threads=1) {
+      if (!samples) return;
+      const title = groupNames[key];
+      const code = key+(threads===8?'-8t':'');
+      const values = threads===1 ? samples : Object.fromEntries(Object.entries(samples).map(([k,t])=>[k,[t]]));
+      sets[code] = {title, samples:values, ref, threads, note, source:docs+file+'.tsv'};
+    }
+    for (const n of [1,8]) {
+      add('verify', n===1?row.verify:row.eight, 'previous', 'x86-multisearch/verification',
+        task==='megablast'?'官方原路径保持不变，测量差异包含运行波动。':'旧 main 为接入核酸和翻译优化前的版本。',n);
+      for (const key of Object.keys(trials)) {
+        if (!row[key]) continue;
+        add(key, n===1?row[key].samples:row[key].eight, 'current', 'x86-translated-'+key+'/timings',
+          (key==='word'?'切换到分块 Hit 对照，可查看单独增加 Word 的收益。':'切换到固定批次或同序列预测，可分别比较补位和跨序列调度。')+
+          (n===1?'同期 main 和四种方案同轮测量。两份原版另测。':''),n);
+      }
+    }
+    add('ablation',row.ablation,'previous','x86-multisearch/ablation','两种 DP 路径仅切换查词方式。');
+    add('trial',row.trial,'previous','x86-multisearch/selection','各方案与原版分组计时。初筛结果与默认复核各自使用本组基准。');
+    return sets;
+  }
+
+  const historyNames = {
+    'scan-avx512':'旧版 Hit-Level','scan-avx512-word':'Word + Hit','scan-avx512-ext':'仅向量延伸',
+    'scan-avx512-both':'Hit + 向量延伸','scan-avx512-packed':'紧凑表 + 标量查词',
+    'scan-neon':'NEON 八路槽号','scan-neon-hit':'NEON 四路命中','scan-seed':'标量命中筛选',
+    previous:'上版 ARM','neon-fixed':'NEON 固定批次','neon-refill':'NEON 动态补位','neon-tbl':'NEON 评分表',
+    'neon-stream':'NEON 流式补位','neon-filter':'NEON 命中过滤','neon-window':'NEON 窗口判断',
+    'neon-i16':'NEON Int16','neon-i16-full':'NEON 双向 Int16','neon-i8':'NEON Int8',
+    'hybrid-i8':'混合 Int8','hybrid-prefix':'混合前缀','gap-neon':'NEON 有间隙延伸',
+    'gap-mixed':'混合 DP','gap-original':'原始 DP','gap-score':'仅 DP 评分','gap-trace':'仅回溯',
+    'scan-avx2':'AVX2 命中扫描','scan-prefetch':'命中列表预取','scan-original':'原始扫描',
+    'scan-packed':'连续命中表','scan-pair':'双候选调度',
+    'previous-x86':'冻结版','previous-arm':'上一版 ARM','previous-cross':'跨序列归档版',
+    scalar:'标量原版',immediate:'即时延伸',ordered:'分桶排序',unordered:'原始顺序',queue:'仅排队',
+    fixed32:'固定 Int32',refill32:'动态补位 Int32',split32:'左右分离 Int32',split16:'左右分离 Int16',
+    mixed32:'混合 Int32',mixed16:'混合 Int16','probe-adaptive':'自适应预延伸',
+    'predict-adaptive':'自适应预测','predict-gap':'命中间距预测','predict-score':'种子得分预测',
+    'cross-adaptive':'跨序列自适应','cross-refill':'跨序列补位','cross-sparse':'跨序列严格筛选',
+    'cross-serial':'跨序列串行','cross-wide':'跨序列宽窗口'
+  };
+  function experimentName(task,code,mode) {
+    if (programs[task]) return labelFor(task,mode);
+    if (task==='arm' && mode==='old') return '本机原版';
+    if (mode==='auto') {
+      if (code.startsWith('verify')) return '当前默认 · score-unroll';
+      if (code.startsWith('arm-hit-default')) return '当前默认 · 四路 NEON';
+      if (task==='blastp' && !code.startsWith('x86-')) return '同期 Hit-Level';
+      return '当时默认';
+    }
+    const [name,args] = mode.split(' · ');
+    const short = name.replace(/^(scan-)?avx512-/,'');
+    const title = historyNames[short] || modes[name] || short;
+    return args ? title+' · '+args : title;
+  }
+
+  function populate(select, entries, value, change) {
+    select.replaceChildren(...entries.map(([key,label])=>new Option(label,key)));
+    select.value = value;
+    select.disabled = entries.length<2;
+    select.onchange = ()=>change(select.value);
+  }
+  function benchSet(task,db,code,g) {
+    const section = document.createElement('section');
+    section.className = 'bench-set';
+    section.dataset.group = code;
+    const keys = Object.keys(g.samples);
+    const name = k => experimentName(task,code,k);
+    const size = g.samples[g.ref].length;
+    const kind = size===1?'单次':size+' 轮中位数';
+    const samples = g.samples;
+    const times = Object.fromEntries(keys.map(k=>[k,median(samples[k])]));
+    const selectable = keys.filter(k=>!['old','rebuilt'].includes(k));
+    const controls = ['old','rebuilt'].filter(k=>keys.includes(k));
+    const peer = code.replace(/-8t$/,'');
+    const translated = programs[task] && Object.hasOwn(trials,peer);
+    const upstream = task==='arm' ? '对本机原版' : '对官方';
+    const more = translated ? ' · <a href="'+codeRepo+'tree/feat/x86-translated-'+peer+'">实验源码</a>' : '';
+    section.innerHTML = '<div class="panel-title"><h2>'+g.title+' <small>· '+kind+'</small></h2>'+
+      '<label>组内对照 <select aria-label="'+g.title+'的组内对照"></select></label></div>'+
+      '<table aria-label="'+g.title+'的耗时与加速比"><thead><tr><th>方案</th><th>耗时 / 秒</th>'+
+      '<th>'+upstream+'</th><th>对重编</th><th>对组内对照</th><th>相对对照的时间变化</th></tr></thead><tbody></tbody></table>'+
+      '<p class="caption">'+g.note+' <a href="'+g.source+'">逐轮数据</a>'+more+'</p>';
+    const picker = section.querySelector('select'), body = section.querySelector('tbody');
+    const compare = (key,k,title) => {
+      const value = times[key], t = times[k];
+      const tone = value>t?'faster':value<t?'slower':'';
+      return '<td data-col="'+title+'" class="'+tone+'">'+(value?ratio(value,t):'—')+'</td>';
+    };
+    function draw(ref) {
+      const expanded = new Set([...body.querySelectorAll('button[aria-expanded=true]')].map(b=>b.value));
+      body.replaceChildren();
+      const base = times[ref];
+      const domain = Math.max(.01,...selectable.map(k=>Math.abs(1-times[k]/base)));
+      for (const k of selectable) {
+        const t = times[k], change = 1-t/base;
+        const width = 50*Math.abs(change)/domain;
+        const tr = body.insertRow();
+        if (k===ref) tr.className='reference';
+        tr.innerHTML = '<th scope="row"><button></button></th><td>'+sec(t)+'</td>'+
+          compare('old',k,upstream)+compare('rebuilt',k,'对重编')+compare(ref,k,'对组内对照')+
+          '<td data-col="耗时变化"><div class="delta '+(change>0?'faster':change<0?'slower':'')+'">'+
+          '<i aria-hidden="true" style="--w:'+width+'%;--x:'+(change<0?50-width:50)+'%"></i>'+
+          '<span>'+(k===ref?'对照':saving(base,t))+'</span></div></td>';
+        const button = tr.querySelector('button'), detail = body.insertRow();
+        button.textContent = name(k);
+        button.value = k;
+        button.title = k;
+        detail.className = 'explain';
+        const show = open => {
+          detail.hidden = !open;
+          button.setAttribute('aria-expanded',String(open));
+          if (!open || detail.cells.length) return;
+          const cell = detail.insertCell();
+          cell.colSpan = 6;
+          const line = text => {
+            const p = document.createElement('p');
+            p.textContent = text;
+            cell.append(p);
+          };
+          line('所选 '+k+' · '+samples[k].map(sec).join(' / ')+' 秒');
+          const refs = new Set([ref,...controls]);
+          if (translated && trialControls[k]) refs.add(trialControls[k]);
+          for (const key of refs) {
+            if (key===k) continue;
+            line(name(key)+' · '+samples[key].map(sec).join(' / ')+' 秒');
+            line(sec(times[key])+' ÷ '+sec(t)+' ≈ '+ratio(times[key],t)+' · '+saving(times[key],t)+
+              (size>1?' · 按轮号胜 '+wins(samples[k],samples[key])+'/'+size:''));
+          }
+          if (programs[task] && k!=='current') {
+            const a = document.createElement('a');
+            a.href = '#'+[task,db,k].join('/');
+            a.textContent = '查看此方案的搜索流程 →';
+            cell.append(a);
+          }
+        };
+        button.onclick = ()=>show(detail.hidden);
+        show(expanded.has(k));
+      }
+    }
+    populate(picker,keys.map(k=>[k,name(k)]),g.ref,draw);
+    draw(g.ref);
+    return section;
+  }
+
+  function renderBoard() {
+    const [,taskKey,dbKey,requested,threadKey] = location.hash.slice(1).split('/');
+    const tasks = {blastp:'BLASTP · x86',...programs,arm:'BLASTP · ARM64',sample:'BLASTP · 小样本调参'};
+    const task = Object.hasOwn(tasks,taskKey) ? taskKey : 'blastp';
+    const dbs = ['arm','sample'].includes(task)?['sprot']:['blastp','blastx'].includes(task)?aa:nt;
+    const db = dbs.includes(dbKey)?dbKey:dbs[0];
+    const groups = groupsFor(task,db);
+    const threads = task==='sample' ? [1] : [1,8];
+    const n = threads.includes(Number(threadKey)) ? Number(threadKey) : 1;
+    const available = Object.entries(groups).filter(([,g])=>g.threads===n);
+    const selected = available.some(([k])=>k===requested) ? requested : 'all';
+    const set = (t,d,g,num) => {location.hash = ['bench',t,d,g,num].join('/')};
+    populate(el('bench-task'),Object.entries(tasks),task,k=>set(k,db,'all',n));
+    populate(el('bench-db'),dbs.map(d=>[d,dbNames[d]]),db,d=>set(task,d,selected,n));
+    populate(el('bench-threads'),threads.map(i=>[i,i+' 线程']),n,i=>
+      set(task,db,selected==='all'?'all':selected.replace(/-8t$/,'')+(i==='8'?'-8t':''),i));
+    populate(el('bench-group'),[['all','全部实验组'],...available.map(([k,g])=>[k,g.title])],selected,
+      k=>set(task,db,k,n));
+    const visible = available.filter(([k])=>selected==='all' || selected===k);
+    const count = visible.reduce((sum,[,g])=>sum+Object.keys(g.samples).filter(k=>!['old','rebuilt'].includes(k)).length,0);
+    const short = task==='sample';
+    const cpu = task==='arm'?'鲲鹏 920':'Xeon Gold 6330';
+    document.title = tasks[task]+' · '+dbNames[db]+' 实验加速比';
+    el('back-flow').href = programs[task] ? '#'+task+'/'+db : '#auto';
+    el('back-flow').textContent = programs[task] ? '查看搜索流程 →':'查看 x86 BLASTP 流程 →';
+    el('foot-task').textContent = 'NCBI BLAST+ 2.17.0 · '+cpu+' · '+n+' 线程';
+    el('board-scope').textContent = cpu+' · '+(short?'80 条查询 × 57,462 条目标序列，仅用于调参':'500 条查询 · '+dbNames[db])+
+      ' · '+visible.length+' 组，'+count+' 行。'+(n===8?'八线程仅作复核。':'')+
+      '每组可独立切换对照。蓝色表示加速，橙色表示变慢。缺少同期原版时显示 —。';
+    el('bench-sets').replaceChildren(...visible.map(([code,g])=>benchSet(task,db,code,g)));
+  }
+
   function renderTask() {
     const [task,dbKey,modeKey] = location.hash.slice(1).split('/');
     const on = Object.hasOwn(programs, task);
-    el('protein').hidden = on;
+    const board = task === 'bench';
+    el('board').hidden = !board;
+    el('protein').hidden = on || board;
     el('multi').hidden = !on;
+    el('bench-link').href = board ? '#bench' : el('protein-all').hash;
     document.querySelectorAll('.programs a').forEach(a => {
-      if (a.hash === (on?'#'+task:'#auto')) a.setAttribute('aria-current','page');
+      if (board ? a.id==='bench-link' : a.hash === (on?'#'+task:'#auto')) a.setAttribute('aria-current','page');
       else a.removeAttribute('aria-current');
     });
+    if (board) return renderBoard();
     const name = on ? programs[task] : 'BLASTP';
     document.title = name+' 的搜索流程 · BLAST-SIMD';
     el('foot-task').textContent = on ? 'NCBI BLAST+ 2.17.0 · 500 条查询 · 单线程五轮与八线程复核' : 'NCBI BLAST+ 2.17.0 · 普通 BLASTP · 含有间隙延伸与组成校正';
@@ -877,14 +1216,15 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     const row = bench.cases[task+'-'+db];
     const options = ['auto', ...Object.keys(row.trial)];
     if (row.ablation) options.push('paired-full','scalar-dp');
-    const mode = options.includes(modeKey) ? modeKey : 'auto';
+    const trial = row.word && Object.keys(trials).find(k=>trials[k].includes(modeKey));
+    const mode = (trial || options.includes(modeKey)) ? modeKey : 'auto';
     const verify = mode==='auto', ablate = ['paired-full','scalar-dp'].includes(mode);
-    const group = verify ? 'verify' : ablate ? 'ablation' : 'trial';
+    const group = trial || (verify ? 'verify' : ablate ? 'ablation' : 'trial');
     const choice = verify ? bench.defaults[task] : mode;
     const backend = choice === 'adaptive' ? row.dispatch : choice;
-    const data = row[group], {m,old,ref,before} = stats(data,mode);
-    const label = key => key === 'avx512-hit' && nt.includes(db) ? 'Word + Hit' :
-      key === 'full' && task==='megablast' ? '组合实验' : modes[key];
+    const data = trial ? row[group].samples : row[group], {m,old,ref,before} = stats(data,mode);
+    const control = trial ? 'current' : 'previous';
+    const label = key => labelFor(task,key);
     const method = verify ? '当前默认 · '+label(backend) : label(mode);
     function buttons(id, keys, selected, text, link) {
       const container = el(id);
@@ -904,12 +1244,18 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     }
     buttons('task-modes', options, mode, label, k => [task,db,k].join('/'));
     buttons('task-dbs', dbs, db, k => dbNames[k], k => [task,k,mode].join('/'));
+    trialButtons(row,task,db,mode);
+    el('task-all').href = '#bench/'+task+'/'+db;
+    el('bench-link').href = el('task-all').hash;
+    el('task-source').innerHTML = row.word ? ['word','extension'].map(g=>
+      '<a href="'+docs+'x86-translated-'+g+'/README.md">'+groupNames[g]+'报告</a> · '+
+      '<a href="'+codeRepo+'tree/feat/x86-translated-'+g+'">实验源码</a>').join(' ｜ ') : '';
     el('task-title').textContent = name+' 的搜索流程';
     el('task-scope').textContent = 'Xeon Gold 6330 · '+(task==='tblastn'?'500 条蛋白查询，按长度分层抽样':'500 条核酸查询，混合 150、300、600 nt')+' · 单线程五轮中位数';
-    flow(task,backend==='paired-full' ? 'full' : backend, row.profiles[backend]);
+    flow(task,backend==='paired-full' ? 'full' : backend, row.profiles[backend], trial);
     el('task-heading').textContent = method;
-    el('task-sample').textContent = dbNames[db]+' · '+(verify?'最终复测':ablate?'扫描对照实验':'实验筛选')+' · 完整搜索';
-    const times = [['old',old],['rebuilt',ref],['previous',before]];
+    el('task-sample').textContent = dbNames[db]+' · '+groupNames[group]+' · 完整搜索';
+    const times = [['old',old],['rebuilt',ref],[control,before]];
     if (!['old','rebuilt','previous'].includes(mode)) times.push([mode,m]);
     const max = Math.max(...times.map(r=>r[1]));
     el('task-times').innerHTML = times.map(([key,t]) =>
@@ -918,28 +1264,46 @@ header .programs {display:flex;height:auto;gap:24px;flex-wrap:wrap;row-gap:0}
     el('task-gains').innerHTML = [['官方版',old],['重编原版',ref]].map(([key,t]) =>
       '<div class="'+(t<m?'slower':'')+'"><strong>相对'+key+'</strong><b>'+ratio(t,m)+'</b><span>'+
       (t>=m?'省时 ':'多用 ')+pct(Math.abs(1-m/t))+'</span></div>').join('');
-    el('task-math').textContent = [['官方',old],['重编',ref],['旧版',before]].map(([k,t]) =>
+    el('task-delta').hidden = !trial;
+    if (trial) {
+      const peer = trialControls[mode];
+      const delta = (key, title) => {
+        const t = median(data[key]);
+        return '对'+title+' <strong>'+ratio(t,m)+'</strong> · '+saving(t,m)+' · 胜 '+wins(data[mode],data[key])+'/5';
+      };
+      el('task-delta').innerHTML = delta('current','同期 main')+(peer?'<br>'+delta(peer,label(peer)):'');
+    }
+    const math = [['官方',old],['重编',ref],[trial?'main':'旧版',before]];
+    if (trial && trialControls[mode]) math.push([label(trialControls[mode]), median(data[trialControls[mode]])]);
+    el('task-math').textContent = math.map(([k,t]) =>
       k+' '+sec(t)+' ÷ '+sec(m)+' = '+ratio(t,m)).join('\n');
+    el('round-ref').textContent = el('eight-ref').textContent = trial ? 'main' : '旧 main';
+    el('summary-ref').textContent = trial ? '对同期 main' : '对旧 main';
+    el('summary-win').hidden = !trial;
     const cells = list => list.map(t => '<td>'+sec(t)+'</td>').join('');
     el('task-rounds').innerHTML = data[mode].map((t,i) =>
-      '<tr><th>'+(i+1)+'</th>'+cells([data.old[i],data.rebuilt[i],data.previous[i],t])+'</tr>').join('');
-    el('task-eight').innerHTML = '<tr>'+cells(['old','rebuilt','previous','auto'].map(k=>row.eight[k]))+'</tr>';
-    el('task-thread-note').textContent = '每个版本只测一次。当前默认与八线程官方原始文件逐字节一致。'+
-      (row.partitions.length ? '官方自动按查询分批，输出含 '+row.partitions.length+' 条分批完成注释。单线程只有 1 条。改为按数据库分线程后，两版八线程文件也逐字节一致。官方版与单线程相比，aa143 的 176 行位置不同。' :
+      '<tr><th>'+(i+1)+'</th>'+cells([data.old[i],data.rebuilt[i],data[control][i],t])+'</tr>').join('');
+    const eight = trial ? row[group].eight : row.eight, key8 = trial ? mode : 'auto';
+    el('eight-title').textContent = '八线程验证 · '+(trial?method:'main 默认路径');
+    el('eight-selected').textContent = trial ? '所选' : '当前默认';
+    el('task-eight').innerHTML = '<tr>'+cells(['old','rebuilt',control,key8].map(k=>eight[k]))+'</tr>';
+    el('task-thread-note').textContent = '每版只测一次。相对'+label(control)+' 为 '+ratio(eight[control],eight[key8])+'。同线程原始输出逐字节一致。'+
+      (row.partitions.length ? '官方自动按查询分批，输出含 '+row.partitions.length+' 条分批完成注释。单线程只有 1 条。' :
         '结果也与单线程官方输出逐字节一致。');
-    el('task-accuracy').textContent = '五轮逐字节一致。'+(verify?'同轮四个版本轮换物理核。':ablate?'同轮五个版本轮换物理核，两种 DP 路径只切换扫描。':'实验与对照分组计时，双赢按轮次编号统计。')+
+    el('task-accuracy').textContent = '五轮逐字节一致。'+(trial?'同期 main 与四种方案同轮测量，官方版和重编版另行配对。':verify?'同轮四个版本轮换物理核。':ablate?'同轮五个版本轮换物理核，两种 DP 路径只切换扫描。':'实验与对照分组计时，双赢按轮次编号统计。')+
       '输出 SHA-256 前 12 位为 '+row.output.sha256.slice(0,12)+'。';
     const adaptive = bench.defaults[task]==='adaptive';
     el('task-choice').textContent = (adaptive ?
       '默认按查找表步长选择扫描。步长 1 使用向量扫描，步长 2 使用标量扫描，两者共用评分缓存和动态规划优化。' :
       bench.defaults[task]==='original' ? '未达到跨库切换条件，保留原版路径。' :
-      '当前默认采用 '+label(bench.defaults[task])+'。')+'下表显示'+(verify?'当前默认':method)+'相对同期三组对照的加速比。';
+      '当前默认采用 '+label(bench.defaults[task])+'。')+(trial?'本轮四个实验均未跨库稳定胜过 main。':'')+'下表显示'+(verify?'当前默认':method)+'相对同期三组对照的加速比。';
     el('task-summary').innerHTML = dbs.map(k => {
-      const s=stats(bench.cases[task+'-'+k][group],mode);
+      const series=bench.cases[task+'-'+k][group], s=stats(trial?series.samples:series,mode);
       return '<tr aria-current="'+(k===db)+'"><th>'+dbNames[k]+'</th><td>'+sec(s.m)+'</td>'+
-        [s.old,s.ref,s.before].map(t=>'<td>'+ratio(t,s.m)+'</td>').join('')+'<td>'+s.wins+'/5</td></tr>';
+        [s.old,s.ref,s.before].map(t=>'<td>'+ratio(t,s.m)+'</td>').join('')+'<td>'+s.wins+'/5</td>'+
+        (trial?'<td>'+wins(series.samples[mode],series.samples.current)+'/5</td>':'')+'</tr>';
     }).join('');
-    diagnostics(row,backend);
+    diagnostics(row,backend,trial);
   }
   window.addEventListener('hashchange',renderTask);
   el('programs').hidden=false;

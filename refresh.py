@@ -1,21 +1,82 @@
 #!/usr/bin/env python3
-"""Refresh the offline page from selection, scan comparison and final timings."""
+"""Build the offline dashboard from the BLAST-SIMD checkout and its archived trials."""
 import argparse
+import csv
 import json
 from math import isfinite
 from pathlib import Path
 import re
 from statistics import median
+from history import archive
 
 PAGE = Path(__file__).with_name('index.html')
 TASKS = ('blastn', 'megablast', 'blastx', 'tblastn', 'tblastx')
 CONTROLS = ('old', 'rebuilt', 'previous')
+TRIALS = {'word': ('scalar', 'word', 'hit', 'word-hit'),
+          'extension': ('fixed32', 'refill32', 'predict32', 'cross32')}
+
+
+def audited(root, summary, raw):
+    """Require one intact raw timing per reported trial, keyed by thread count."""
+    data = json.loads((root / summary).read_text())
+    by_key = {}
+    with (root / raw).open() as f:
+        for r in csv.DictReader(f, delimiter='\t'):
+            key = r['case'], r['mode'], int(r['threads']), int(r['round'])
+            if key in by_key:
+                raise ValueError(f'duplicate timing {key}')
+            by_key[key] = float(r['wall']), r['sha256']
+    for case, item in data['cases'].items():
+        for mode, times in item['samples'].items():
+            if len(times) != 5 or median(times) != item['metrics'][mode]['seconds']:
+                raise ValueError(f'invalid timings for {case}/{mode}')
+            for index, t in enumerate(times, 1):
+                key = case, mode, 1, index
+                if not isfinite(t) or t <= 0 or by_key.pop(key) != (t, item['output']['sha256']):
+                    raise ValueError(f'timing or output mismatch {key}')
+        for mode, t in item.get('eight', {}).items():
+            key = case, mode, 8, 1
+            if not isfinite(t) or t <= 0 or by_key.pop(key) != (t, item['eight_sha256']):
+                raise ValueError(f'timing or output mismatch {key}')
+    if by_key:
+        raise ValueError(f'unexpected timing in {raw}')
+    return data
+
+
+def translated(folder, group, verify):
+    root = folder.parent / ('x86-translated-' + group)
+    data = audited(root, 'results.json', 'timings.tsv')
+    result = {}
+    modes = ('old', 'rebuilt', 'current', *TRIALS[group])
+    for case, base in verify['cases'].items():
+        if case.split('-')[0] not in ('blastx', 'tblastn', 'tblastx'):
+            continue
+        item = data['cases'][case]
+        samples, eight = item['samples'], item['eight']
+        if (any(item[k] != base[k] for k in ('output', 'query_partitions', 'eight_sha256'))
+                or set(samples) != set(modes) or set(eight) != set(modes)):
+            raise ValueError(f'inconsistent {case}/{group}')
+        for mode, times in samples.items():
+            m = item['metrics'][mode]
+            wins = sum(t < main for t, main in zip(times, samples['current']))
+            if (wins != m['main_wins']
+                    or any(m[k] != median(samples[k])/m['seconds'] for k in modes[:3])):
+                raise ValueError(f'invalid summary {case}/{mode}')
+        fields = ('jobs', 'lane_use', 'job_coverage', 'refill_share', 'mixed_fraction',
+                  'word_lane_use', 'hit_lane_use', 'hit_coverage', 'word_coverage')
+        profiles = {m: {k: item['profiles'][m][k] for k in fields if k in item['profiles'][m]}
+                    for m in TRIALS[group]}
+        result[case] = dict(samples=samples, eight=eight, profiles=profiles)
+    if len(result) != 7 or result.keys() != data['cases'].keys():
+        raise ValueError(f'unexpected matrix for {group}')
+    return result
 
 
 def load(folder):
-    trial = json.loads((folder / 'selection.json').read_text())
-    verify = json.loads((folder / 'verification.json').read_text())
-    extra = json.loads((folder / 'ablation.json').read_text())
+    trial = audited(folder, 'selection.json', 'selection.tsv')
+    verify = audited(folder, 'verification.json', 'verification.tsv')
+    extra = audited(folder, 'ablation.json', 'ablation.tsv')
+    trials = {key: translated(folder, key, verify) for key in TRIALS}
     rows = {}
     for task in TASKS:
         backend = verify['defaults'][task]
@@ -33,18 +94,16 @@ def load(folder):
             for dataset in datasets:
                 if not set(CONTROLS).issubset(dataset['samples']):
                     raise ValueError(f'missing reference timings for {key}')
-                for mode, times in dataset['samples'].items():
-                    if (len(times) != 5 or not all(isfinite(t) and t > 0 for t in times)
-                            or median(times) != dataset['metrics'][mode]['seconds']):
-                        raise ValueError(f'invalid timings for {key}/{mode}')
-            if (set(b['eight']) != set((*CONTROLS, 'auto'))
-                    or not all(isfinite(t) and t > 0 for t in b['eight'].values())):
+            if set(b['eight']) != set((*CONTROLS, 'auto')):
                 raise ValueError(f'incomplete eight-thread runs for {key}')
             counters = ('blocks','jobs','diag','conflicts','words','lane_use','coverage','pack_s','conflict_hits')
             profiles = {mode:{k:p[k] for k in counters if k in p} for mode,p in a['profiles'].items()}
             rows[key] = dict(trial=a['samples'], verify=b['samples'], eight=b['eight'],
                              partitions=b['query_partitions'],
                              output=a['output'], profiles=profiles)
+            for group, results in trials.items():
+                if key in results:
+                    rows[key][group] = results[key]
             if task == 'blastn':
                 c = extra['cases'][key]
                 if c['output'] != b['output']:
@@ -54,7 +113,7 @@ def load(folder):
                 rows[key]['ablation']['paired-full'] = rows[key]['ablation'].pop('full')
                 for old, new in (('full','paired-full'), ('scalar-dp','scalar-dp')):
                     profiles[new] = {k:v for k,v in c['profiles'][old].items() if k in counters}
-    return dict(defaults=verify['defaults'], cases=rows)
+    return dict(defaults=verify['defaults'], cases=rows, history=archive(folder.resolve().parents[1]))
 
 
 def embed(page, data):
@@ -71,5 +130,12 @@ def embed(page, data):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('folder', type=Path, help='BLAST-SIMD docs/x86-multisearch')
+    parser.add_argument('--check', action='store_true', help='validate data and fail on a stale page')
     args = parser.parse_args()
-    PAGE.write_text(embed(PAGE.read_text(), load(args.folder)))
+    original = PAGE.read_text()
+    updated = embed(original, load(args.folder))
+    if args.check:
+        if original != updated:
+            parser.error('embedded data is out of date')
+    else:
+        PAGE.write_text(updated)
