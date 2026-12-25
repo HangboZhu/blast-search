@@ -1,6 +1,6 @@
 # BLAST 搜索流程与 SIMD 实验看板
 
-[打开看板](https://hangbozhu.github.io/blast-search/) · [全部实验](https://hangbozhu.github.io/blast-search/#bench) · [BLAST-SIMD 源码与报告](https://github.com/HangboZhu/BLAST-SIMD)
+[打开看板](https://hangbozhu.github.io/blast-search/) · [六项默认路径](https://hangbozhu.github.io/blast-search/#defaults) · [全部实验](https://hangbozhu.github.io/blast-search/#bench) · [BLAST-SIMD 源码与报告](https://github.com/HangboZhu/BLAST-SIMD)
 
 在顶部选择任务、数据库和实现，流程图、计时条、计数与加速比会同步更新。打开「全部实验」可按任务、库、线程数和实验组筛选。每张表可独立更换组内对照。点击方案名可展开原始模式名、各轮秒数、计算式和胜次。
 
@@ -26,6 +26,21 @@
 | [MegaBLAST](https://hangbozhu.github.io/blast-search/#megablast/rna/auto/context) | 默认 28 nt 路径保留二分查找，部分[历史实验](https://hangbozhu.github.io/blast-search/#megablast/rna/full/context)启用了缓存 |
 
 只有 BLASTP 有[单独启用 Context 缓存的记录](https://github.com/HangboZhu/BLAST-SIMD/blob/feat/x86-simd/docs/x86.md#L52-L61)。Swiss-Prot 子集上用 80 条查询，单线程各测一次，22.16 ÷ 20.56 ≈ **1.078×**，省时 7.22%。其他任务的加速比衡量整套方案，无法据此分离查表收益。
+
+## 哪些任务用 score-unroll 做标量即时延伸
+
+在测试机 Xeon Gold 6330 上，BLASTP 和三个翻译任务默认共用[氨基酸评分代码](https://github.com/HangboZhu/BLAST-SIMD/blob/main/c%2B%2B/src/algo/blast/core/aa_ungapped_score.h#L60-L144)。它逐候选延伸，安全时复用种子评分，左延伸循环展开四步，每步检查 X-drop。查询批次、矩阵或 CPU 不满足条件时回退。TBLASTX 在缺少 AVX-512 VBMI 时默认使用普通 Hit-Level 路径。
+
+| 任务 | 切换评分路径的加速比 | 计时对照 |
+| --- | ---: | --- |
+| [BLASTP](https://hangbozhu.github.io/blast-search/#auto/extension) | 1.030×–1.037× | 切换默认时的旧版 Hit-Level ÷ score-unroll |
+| [BLASTX](https://hangbozhu.github.io/blast-search/#blastx/sprot/auto/extension) | 0.972×–0.997× | 初筛 Hit-Level ÷ score-unroll |
+| [TBLASTN](https://hangbozhu.github.io/blast-search/#tblastn/rna/auto/extension) | 0.984×–0.994× | 初筛 Hit-Level ÷ score-unroll |
+| [TBLASTX](https://hangbozhu.github.io/blast-search/#tblastx/rna/auto/extension) | 0.986×–0.991× | 初筛 Hit-Level ÷ score-unroll |
+
+上表取各库完整搜索的单线程五轮中位耗时。三个翻译任务在七组测试中单独切换评分路径后都略慢，默认组合还包含其他优化。以 [BLASTX 搜 Swiss-Prot](https://hangbozhu.github.io/blast-search/#bench/blastx/sprot/trial/1/avx512-hit) 为例，初筛 334.55 ÷ 335.39 ≈ 0.997×。默认组合相对重编原版的 1.669× 来自另一组复测。
+
+[BLASTN](https://hangbozhu.github.io/blast-search/#blastn/rna/auto/extension) 使用四碱基评分缓存，[MegaBLAST](https://hangbozhu.github.io/blast-search/#megablast/rna/auto/extension) 默认保留原版。两个核酸任务初筛中的同名参数 `score-unroll` 表示四碱基评分缓存。切换实验方案时，看板还会显示翻译搜索中分块查词沿用的即时延伸，以及多候选调度中实际走即时评分的候选比例。
 
 ## 翻译搜索的两轮追加实验
 

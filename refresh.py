@@ -14,6 +14,7 @@ TASKS = ('blastn', 'megablast', 'blastx', 'tblastn', 'tblastx')
 CONTROLS = ('old', 'rebuilt', 'previous')
 TRIALS = {'word': ('scalar', 'word', 'hit', 'word-hit'),
           'extension': ('fixed32', 'refill32', 'predict32', 'cross32')}
+SCORE_COUNTERS = ('fast_jobs', 'saved_steps', 'left_steps', 'right_steps')
 
 
 def audited(root, summary, raw):
@@ -43,7 +44,21 @@ def audited(root, summary, raw):
     return data
 
 
-def translated(folder, group, verify):
+def check_extensions(case, mode, profile, reference):
+    """The scanner can change, but every candidate and logical step must be accounted for."""
+    p = profile
+    queued = p.get('admitted', 0)
+    if (reference['fast_jobs'] != reference['jobs']
+            or any(p[k] != reference[k] for k in ('jobs', 'left_steps', 'right_steps'))
+            or p['jobs'] <= 0 or p['left_steps'] + p['right_steps'] <= 0
+            or p['fast_jobs'] + queued != p['jobs']
+            or queued != p.get('vector_jobs', 0) + p.get('early', 0)
+            or not 0 <= p['saved_steps'] <= 3 * p['fast_jobs']
+            or (not queued and p['saved_steps'] != reference['saved_steps'])):
+        raise ValueError(f'inconsistent extension counters for {case}/{mode}')
+
+
+def translated(folder, group, verify, selection):
     root = folder.parent / ('x86-translated-' + group)
     data = audited(root, 'results.json', 'timings.tsv')
     result = {}
@@ -62,8 +77,12 @@ def translated(folder, group, verify):
             if (wins != m['main_wins']
                     or any(m[k] != median(samples[k])/m['seconds'] for k in modes[:3])):
                 raise ValueError(f'invalid summary {case}/{mode}')
+        default = verify['defaults'][case.split('-')[0]]
+        reference = selection['cases'][case]['profiles'][default]
+        for mode in ('current', *TRIALS[group]):
+            check_extensions(case, mode, item['profiles'][mode], reference)
         fields = ('jobs', 'lane_use', 'job_coverage', 'refill_share', 'mixed_fraction',
-                  'word_lane_use', 'hit_lane_use', 'hit_coverage', 'word_coverage')
+                  'word_lane_use', 'hit_lane_use', 'hit_coverage', 'word_coverage', *SCORE_COUNTERS)
         profiles = {m: {k: item['profiles'][m][k] for k in fields if k in item['profiles'][m]}
                     for m in TRIALS[group]}
         result[case] = dict(samples=samples, eight=eight, profiles=profiles)
@@ -76,7 +95,7 @@ def load(folder):
     trial = audited(folder, 'selection.json', 'selection.tsv')
     verify = audited(folder, 'verification.json', 'verification.tsv')
     extra = audited(folder, 'ablation.json', 'ablation.tsv')
-    trials = {key: translated(folder, key, verify) for key in TRIALS}
+    trials = {key: translated(folder, key, verify, trial) for key in TRIALS}
     rows = {}
     for task in TASKS:
         backend = verify['defaults'][task]
@@ -96,7 +115,8 @@ def load(folder):
                     raise ValueError(f'missing reference timings for {key}')
             if set(b['eight']) != set((*CONTROLS, 'auto')):
                 raise ValueError(f'incomplete eight-thread runs for {key}')
-            counters = ('blocks','jobs','diag','conflicts','words','lane_use','coverage','pack_s','conflict_hits')
+            counters = ('blocks','jobs','diag','conflicts','words','lane_use','coverage','pack_s',
+                        'conflict_hits', *SCORE_COUNTERS)
             profiles = {mode:{k:p[k] for k in counters if k in p} for mode,p in a['profiles'].items()}
             rows[key] = dict(trial=a['samples'], verify=b['samples'], eight=b['eight'],
                              partitions=b['query_partitions'],
